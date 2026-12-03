@@ -76,15 +76,20 @@ export async function PATCH(req: Request, { params }: Params) {
 
     const prev = await latestAuditHash(auth.supabase, params.id);
 
-    // Remove DB columns that don't exist yet (migration 20260623 not applied to production)
-    const recordToSave = { ...(parsed.data as Record<string, unknown>) };
-    delete recordToSave.hb_claim_date;
-    delete recordToSave.hb_reference_number;
-    delete recordToSave.hb_document_url;
+    // 109 / F18 + F19 — the strip-HB-fields block that lived here was the
+    // smoking gun for the "Please fix: hb_document_url, HB Reference Number,
+    // HB Claim Date" screenshots Rume kept seeing (2026-10-28). Comment said
+    // "migration 20260623 not applied to production" — but migration
+    // 20260623_housing_benefit_fields.sql IS applied on Railway (context.md
+    // confirms). Stripping the three fields meant the user saw ✓ Saved while
+    // nothing was written — the exact "silent 401 save" failure CLAUDE.md
+    // names as the reason this codebase exists. Worse (F19): the hash chain
+    // then hashed the STRIPPED record, breaking H4 (signature no longer
+    // binds the submitted data). Fixed by writing parsed.data unchanged.
 
     const { data } = await writeWithAudit({
       table: "tenants",
-      record: recordToSave,
+      record: parsed.data as Record<string, unknown>,
       action: "UPDATE",
       prev_hash: prev,
       ...auth.actor,
@@ -113,7 +118,10 @@ export async function PATCH(req: Request, { params }: Params) {
                 from: process.env.TWILIO_PHONE_NUMBER,
                 to: newPhone
               });
-              console.log(`Successfully sent NOK SMS to ${newPhone}`);
+              // Previously logged the phone number verbatim — removed 109 so phone
+              // PII doesn't land in Railway logs. The audit/communications row is
+              // the record of send; stdout is for ops signal, not identifiers.
+              console.log("Successfully sent NOK SMS");
             } catch (err) {
               console.error("Twilio SMS send error for NOK alert:", err);
             }

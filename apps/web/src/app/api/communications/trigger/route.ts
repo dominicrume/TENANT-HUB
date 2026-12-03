@@ -53,16 +53,16 @@ export async function POST(req: Request) {
             from: process.env.TWILIO_PHONE_NUMBER,
             to: recipient
           });
-          console.log(`[REAL SMS SENT] To: ${recipient}`);
+          console.log("[REAL SMS SENT]"); // phone PII stripped (109)
         } catch (err) {
           console.error("Twilio SMS trigger error:", err);
         }
       } else {
-        console.warn(`[SIMULATED ${type.toUpperCase()}] To: ${recipient} | Body: ${messageBody} (Twilio env missing)`);
+        console.warn(`[SIMULATED ${type.toUpperCase()}] Twilio env missing`); // recipient + body PII stripped (109)
       }
     } else {
       // Fallback or email simulation
-      console.log(`[SIMULATED ${type.toUpperCase()}] To: ${recipient} | Body: ${messageBody}`);
+      console.log(`[SIMULATED ${type.toUpperCase()}]`); // recipient + body PII stripped (109)
     }
 
     return NextResponse.json({ success: true, data });

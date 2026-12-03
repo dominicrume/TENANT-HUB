@@ -4,6 +4,7 @@ import { TenancyCreateSchema } from "@tenant-hub/validation";
 import { withRouteHandler } from "../../../lib/api-handler";
 import { toSafeErrorMessage } from "../../../lib/safe-error";
 import { emit } from "../../../lib/webhooks";
+import { activeLandlordId } from "../../../lib/landlord-scope";
 
 /**
  * POST /api/tenancies — Add tenancy: link a tenant already on file to a
@@ -22,6 +23,19 @@ export const POST = withRouteHandler({ resource: "tenancies", action: "create" }
   const parsed = TenancyCreateSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Invalid tenancy", issues: parsed.error.issues }, { status: 422 });
   if (!auth.actor.org_id) return NextResponse.json({ error: "No organisation on this account" }, { status: 400 });
+
+  // 109 / F3 — the ORIGINAL code checked only org_id. A session scoped to
+  // Landlord A could POST { unit_id: <Landlord-B unit> } and the tenancy
+  // landed on B's unit. Verify the picked unit belongs to the active
+  // landlord (or any, if no landlord scope is active) before any write.
+  const active = activeLandlordId(auth);
+  if (active) {
+    const owned = await db().query<{ id: string }>(
+      `SELECT u.id FROM units u JOIN properties p ON p.id = u.property_id
+        WHERE u.id = $1 AND u.org_id = $2 AND p.landlord_id = $3 LIMIT 1`,
+      [parsed.data.unit_id, auth.actor.org_id, active]);
+    if (!owned.rows[0]) return NextResponse.json({ error: "Room not found" }, { status: 404 });
+  }
 
   try {
     const housed = await db().query<{ reference: string; property: string }>(

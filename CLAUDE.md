@@ -65,10 +65,13 @@ H6. Blockchain stamp is ASYNC — never on request path
 H7. One runtime, one data path — no demo-mode divergence
 H8. Resilient UI — background refreshes never blank a populated list
 
-## Three User Roles
-- Manager:        Full access (General Matlub / Ahsan Rehman)
-- SupportWorker:  Assigned tenants only
-- Tenant:         Read own record + sign only
+## Five User Roles
+(Source of truth: `USER_ROLES` in apps/web/src/lib/user-admin.ts.)
+- Admin:          Owner of an organisation; only admin can add/re-role/remove users.
+- Manager:        Operates the organisation; adds tenants, reviews documents, etc. (General Matlub / Ahsan Rehman.) Managers lose user-admin once an admin exists.
+- SupportWorker:  Assigned tenants only.
+- Contractor:     External party (e.g. maintenance). Scoped reads on the work assigned to them.
+- Tenant:         Read own record + sign only.
 
 ## Key Files to Read for Context
 - context.md                   — current-state snapshot: what's live where, what's broken, what's needed next. Read this too, every session — it changes faster than this file does.

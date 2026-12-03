@@ -59,8 +59,9 @@ export function useTenants() {
           table: 'tenants',
         },
         (payload) => {
-          console.log("Realtime tenants update:", payload);
-          void fetchTenants();
+          // payload previously logged verbatim — contained tenant rows (PII).
+          // Removed 109; the UI refresh itself is the signal, not the stdout line.
+          void payload; void fetchTenants();
         }
       )
       .subscribe();

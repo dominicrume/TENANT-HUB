@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db } from "@tenant-hub/db";
+import { db, writeWithAudit } from "@tenant-hub/db";
 import { withRouteHandler } from "../../../../../../lib/api-handler";
 import { isPlatformOwner } from "../../../../../../lib/user-admin";
 
@@ -27,17 +27,32 @@ export const POST = withRouteHandler({ resource: "sessions", action: "update" },
 
   const body = (await req.json().catch(() => ({}))) as { orgId?: string };
 
-  const result = await db().query<{ id: string }>(
-    `UPDATE pending_subscriptions
-        SET status      = 'approved',
-            approved_at = now(),
-            approved_by = $2,
-            org_id      = COALESCE($3, org_id)
-      WHERE id = $1 AND status = 'pending'
-      RETURNING id`,
-    [id, auth.actor.user_id, body.orgId ?? null],
+  // 109 / F11 — the ORIGINAL code did a raw UPDATE. Approving a paying
+  // customer is a financial-admin decision and must carry an audit row.
+  // We first assert the row is still 'pending' (so we don't double-approve),
+  // then route the UPDATE through writeWithAudit.
+  const existing = await db().query<{ id: string; status: string }>(
+    "SELECT id, status FROM pending_subscriptions WHERE id = $1 LIMIT 1",
+    [id],
   );
-  if (!result.rows[0]) return NextResponse.json({ error: "Not found or already handled" }, { status: 404 });
+  if (!existing.rows[0]) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (existing.rows[0].status !== "pending") {
+    return NextResponse.json({ error: "Not found or already handled" }, { status: 404 });
+  }
+
+  await writeWithAudit({
+    table: "pending_subscriptions",
+    record: {
+      id,
+      status: "approved",
+      approved_at: new Date().toISOString(),
+      approved_by: auth.actor.user_id,
+      org_id: body.orgId ?? null,
+    } as Record<string, unknown>,
+    action: "UPDATE",
+    org_id: body.orgId ?? auth.actor.org_id,
+    ...auth.actor,
+  });
   return NextResponse.json({ ok: true });
 });
 

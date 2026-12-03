@@ -114,7 +114,19 @@ export default function PlatformConsolePage() {
 
   return (
     <div style={{ padding: "1.75rem", maxWidth: 1100 }}>
-      <h1 style={{ margin: 0 }}>Platform owner console</h1>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h1 style={{ margin: 0 }}>Platform owner console</h1>
+        {/* 109 — link to the subscription inbox; previously the page existed but
+            nothing navigated to it, so paid pending rows were invisible until
+            an owner typed /platform/subscriptions by hand. */}
+        <Link href="/platform/subscriptions" style={{
+          marginLeft: "auto", padding: "8px 14px", borderRadius: 8,
+          background: "var(--amber)", color: "var(--navy)", textDecoration: "none",
+          fontWeight: 700, fontSize: 13.5,
+        }}>
+          Subscriptions inbox →
+        </Link>
+      </div>
       <p className="sub">Every organisation and every profile on this instance of Tenant Hub. Only accounts in PLATFORM_OWNER_EMAILS see this page. Every change here is audited.</p>
 
       {stats && (

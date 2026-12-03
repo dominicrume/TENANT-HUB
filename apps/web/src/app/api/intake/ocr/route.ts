@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { complete, activeProvider } from "@tenant-hub/ai";
-import { writeWithAudit } from "@tenant-hub/db";
+import { db, writeWithAudit } from "@tenant-hub/db";
 import { getApiAuth } from "../../../../lib/api-auth";
 import { toSafeErrorMessage } from "../../../../lib/safe-error";
 
@@ -48,11 +48,30 @@ Omit keys you cannot find. No commentary.`;
     
     const draftId: string | undefined = body?.draftId;
     if (draftId) {
+      // 109 / F1 — the ORIGINAL code called writeWithAudit on `drafts` with
+      // only the body-supplied draftId and no ownership check. Any
+      // authenticated user could POST { draftId: <another user's draft> }
+      // and overwrite their in-flight intake silently (pool bypasses RLS).
+      // Same guard sibling routes use (/api/drafts/[id] PATCH, commit route).
+      const owned = await db().query<{ machine_state: Record<string, unknown> | null }>(
+        "SELECT machine_state FROM drafts WHERE id = $1 AND created_by = $2",
+        [draftId, auth.actor.user_id],
+      );
+      if (!owned.rows[0]) {
+        // 404 not 403 — don't leak whether that draftId exists for someone else.
+        return NextResponse.json({ error: "Draft not found" }, { status: 404 });
+      }
+      // 109 / F21 — the ORIGINAL write passed `machine_state: { input_mode, extracted }`
+      // which overwrites the whole jsonb column. That blew away any lead_id,
+      // unit_id, signature and confirmed_at that lived on the draft (same
+      // shape as the 2026-10-15 lost-lead incident; the client-side bug was
+      // closed in 102, this server-side sibling was missed). Merge instead.
+      const existing = (owned.rows[0].machine_state ?? {}) as Record<string, unknown>;
       await writeWithAudit({
         table: "drafts",
         action: "VERIFY",
         entry_method: "ocr",
-        record: { id: draftId, machine_state: { input_mode: "ocr", extracted } },
+        record: { id: draftId, machine_state: { ...existing, input_mode: "ocr", extracted } },
         user_id: auth.actor.user_id,
         user_name: auth.actor.user_name,
         user_role: auth.actor.user_role,

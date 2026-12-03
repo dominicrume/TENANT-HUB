@@ -4,7 +4,7 @@ import { getApiAuth } from "../../../../lib/api-auth";
 import { toSafeErrorMessage } from "../../../../lib/safe-error";
 import { landlordScope } from "../../../../lib/landlord-scope";
 
-interface TenantRow { id: string; full_name: string; is_archived: boolean; housing_benefit_status: string | null; benefit_amount: number | null }
+interface TenantRow { id: string; full_name: string; is_archived: boolean; housing_benefit_status: string | null; benefit_amount: number | null; hb_claim_date: string | null }
 
 export async function GET(req: Request) {
   const auth = await getApiAuth();
@@ -18,7 +18,7 @@ export async function GET(req: Request) {
     // Landlord-scope: restrict tenants to the active landlord's portfolio.
     const scope = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 2 });
     const r = await db().query<TenantRow>(
-      `SELECT id, full_name, is_archived, housing_benefit_status, benefit_amount FROM tenants WHERE org_id = $1${scope.sql}`,
+      `SELECT id, full_name, is_archived, housing_benefit_status, benefit_amount, hb_claim_date FROM tenants WHERE org_id = $1${scope.sql}`,
       [auth.actor.org_id, ...scope.params],
     );
     tenants = r.rows;
@@ -42,14 +42,20 @@ export async function GET(req: Request) {
       totalPendingHBClaims++;
       pendingRevenue += (t.benefit_amount || 0);
 
-      // Note: hb_claim_date column doesn't exist in production DB yet.
-      // Once the migration is applied, add it to the select() and re-enable date-based alerts.
+      // 109 — hb_claim_date is live on Railway (migration 20260623 applied);
+      // the stale "column doesn't exist in production DB yet" comment was
+      // from 2026-07. Date-based alert re-enabled: a claim pending for 14+
+      // days is medium-severity (chase it); otherwise low.
+      const pendingDays = t.hb_claim_date ? Math.floor((Date.now() - new Date(t.hb_claim_date).getTime()) / 86400000) : 0;
+      const stale = pendingDays > 14;
       alerts.push({
         id: `hb-pending-${t.id}`,
         tenantId: t.id,
         tenantName: t.full_name,
-        message: `Housing Benefit claim is in progress.`,
-        severity: 'low'
+        message: stale
+          ? `Housing Benefit claim pending for ${pendingDays} days — chase the council.`
+          : `Housing Benefit claim is in progress.`,
+        severity: stale ? 'medium' : 'low',
       });
     } else if (t.housing_benefit_status === 'suspended') {
       totalSuspendedHB++;

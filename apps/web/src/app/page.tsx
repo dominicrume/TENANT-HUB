@@ -2,6 +2,7 @@ import Link from "next/link";
 import { db, hasDatabaseUrl, findSessionByTokenHash } from "@tenant-hub/db";
 import { hashToken } from "@tenant-hub/auth";
 import { readSessionToken } from "../lib/session-cookie";
+import { PlanCheckoutButton } from "../components/pricing/PlanCheckoutButton";
 
 /**
  * Landing page. Rebuilt on the real design tokens (navy/amber/cream, Sora) —
@@ -38,7 +39,11 @@ import { readSessionToken } from "../lib/session-cookie";
  * invite (/api/auth/invite → /invite/[token]), already on the own-session
  * system. Every CTA here goes to /login accordingly.
  */
-export default async function LandingPage() {
+export default async function LandingPage({
+  searchParams,
+}: {
+  searchParams?: { subscribed?: string; tier?: string };
+}) {
   let session: { id: string } | null = null;
   if (hasDatabaseUrl()) {
     const token = readSessionToken();
@@ -48,19 +53,27 @@ export default async function LandingPage() {
     }
   }
 
-  // Stripe Payment Link URLs for each tier (commit 100). When unset, the card
-  // falls back to /login — same as before — so an environment without Stripe
-  // configured still renders a working page. A click on a configured link
-  // takes the visitor to Stripe's hosted checkout; the webhook lands them in
-  // pending_subscriptions for owner review (see 069 migration header).
+  // Prefer server-created Checkout Sessions via STRIPE_SECRET_KEY (reliable
+  // across incognito/logged-out sessions without static buy.stripe.com link
+  // drift). Fall back to STRIPE_LINK_* only if STRIPE_SECRET_KEY is absent.
+  const hasStripeKey = Boolean(
+    process.env.STRIPE_SECRET_KEY?.trim() &&
+      process.env.STRIPE_SECRET_KEY.trim() !== "sk_test_dummyKeyForBuild",
+  );
   const paymentLinks = {
     starter:      process.env.STRIPE_LINK_STARTER      ?? "",
     professional: process.env.STRIPE_LINK_PROFESSIONAL ?? "",
     enterprise:   process.env.STRIPE_LINK_ENTERPRISE   ?? "",
   };
+  const subscribed = searchParams?.subscribed === "1";
 
   return (
     <main className="min-h-[100dvh] bg-cream text-ink">
+      {subscribed && (
+        <div role="status" className="border-b border-emerald-200 bg-emerald-50 px-5 py-3 text-center text-sm font-medium text-emerald-900">
+          Payment received — thank you. Your subscription is queued for provisioning and your manager invite will be sent shortly.
+        </div>
+      )}
       <nav className="mx-auto flex max-w-[1100px] items-center justify-between px-5 py-5 sm:px-10">
         <Link href="/" className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-[9px] bg-navy text-lg font-extrabold text-amber">M</span>
@@ -107,26 +120,23 @@ export default async function LandingPage() {
 
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:items-center">
             <PlanCard
+              tier="starter"
               name="Starter" price={49} tagline="For a small home just getting started."
               features={["Up to 10 active tenants", "Basic AI intake extraction", "Standard reporting", "Email support"]}
-              href={paymentLinks.starter || "/login"}
-              cta={paymentLinks.starter ? "Get started" : "Log in"}
-              external={!!paymentLinks.starter}
+              checkoutEnabled={hasStripeKey || paymentLinks.starter.startsWith("https://")}
             />
             <PlanCard
+              tier="professional"
               name="Professional" price={99} tagline="For a growing service with real compliance needs."
               features={["Up to 50 tenants", "Advanced form generation", "API access", "Standard support"]}
-              href={paymentLinks.professional || "/login"}
-              cta={paymentLinks.professional ? "Get started" : "Log in"}
-              external={!!paymentLinks.professional}
+              checkoutEnabled={hasStripeKey || paymentLinks.professional.startsWith("https://")}
               featured
             />
             <PlanCard
+              tier="enterprise"
               name="Enterprise" price={300} tagline="For an association running several HMOs at scale."
               features={["Unlimited tenants and properties", "Full agent automation", "White-label tenant portal", "Priority support"]}
-              href={paymentLinks.enterprise || "/login"}
-              cta={paymentLinks.enterprise ? "Get started" : "Log in"}
-              external={!!paymentLinks.enterprise}
+              checkoutEnabled={hasStripeKey || paymentLinks.enterprise.startsWith("https://")}
             />
           </div>
         </div>
@@ -144,7 +154,23 @@ export default async function LandingPage() {
   );
 }
 
-function PlanCard({ name, price, tagline, features, href, cta, featured, external }: { name: string; price: number; tagline: string; features: string[]; href: string; cta: string; featured?: boolean; external?: boolean }) {
+function PlanCard({
+  tier,
+  name,
+  price,
+  tagline,
+  features,
+  checkoutEnabled,
+  featured,
+}: {
+  tier: "starter" | "professional" | "enterprise";
+  name: string;
+  price: number;
+  tagline: string;
+  features: string[];
+  checkoutEnabled: boolean;
+  featured?: boolean;
+}) {
   const buttonClass = `mt-auto justify-center text-center ${featured ? PRIMARY_BTN : GHOST_BTN}`;
   return (
     <div
@@ -173,10 +199,10 @@ function PlanCard({ name, price, tagline, features, href, cta, featured, externa
           </li>
         ))}
       </ul>
-      {external ? (
-        <a href={href} className={buttonClass} rel="noopener">{cta}</a>
+      {checkoutEnabled ? (
+        <PlanCheckoutButton tier={tier} cta="Get started" className={buttonClass} />
       ) : (
-        <Link href={href} className={buttonClass}>{cta}</Link>
+        <Link href="/login" className={buttonClass}>Log in</Link>
       )}
     </div>
   );

@@ -16,6 +16,9 @@ const PUBLIC_PREFIXES = [
   // Inbound third-party webhooks authenticate by their own signed payload
   // (e.g. HMAC), never a session cookie — a provider's server has no login.
   "/api/webhooks",
+  // Public landing-page subscription checkout — prospective customers in
+  // incognito or logged-out browsers initiate Stripe Checkout before an org exists.
+  "/api/subscriptions/checkout",
   // One-shot token links for people without accounts (migration 052): a
   // referee giving a reference, a landlord uploading a requested document.
   // The token in the URL is the credential; the route checks it.

@@ -95,28 +95,48 @@ async function handleRentPayment(session: Stripe.Checkout.Session) {
   }
 
   const reference = `stripe:${session.id}`;
-  const existing = await db().query<{ id: string }>(
-    "SELECT id FROM rent_payments WHERE reference_note = $1 LIMIT 1", [reference],
-  );
-  if (existing.rows[0]) return NextResponse.json({ received: true, deduped: true });
 
-  await writeWithAudit({
-    table: "rent_payments",
-    record: {
+  // 109 / F20 — the ORIGINAL code did SELECT on `reference_note` then
+  // INSERT. The UNIQUE partial index (migration 039) is on
+  // `external_reference`, NOT `reference_note` — so two concurrent Stripe
+  // retries of the same checkout.session.completed could both pass the
+  // SELECT and both INSERT, crediting the tenant twice for one payment.
+  // Fixed by writing `external_reference` (hits the unique index) and
+  // relying on an atomic check — if a row with this external_reference
+  // already exists, we no-op.
+  const already = await db().query<{ id: string }>(
+    "SELECT id FROM rent_payments WHERE external_reference = $1 LIMIT 1",
+    [reference],
+  );
+  if (already.rows[0]) return NextResponse.json({ received: true, deduped: true });
+
+  try {
+    await writeWithAudit({
+      table: "rent_payments",
+      record: {
+        tenant_id: tenantId,
+        amount: (amountTotal / 100).toFixed(2),
+        payment_type: "Card (Stripe)",
+        payment_date: new Date().toISOString().slice(0, 10),
+        external_reference: reference,
+        reference_note: reference,
+        recorded_by: null,
+      } as Record<string, unknown>,
+      action: "CREATE",
+      org_id: orgId,
       tenant_id: tenantId,
-      amount: (amountTotal / 100).toFixed(2),
-      payment_type: "Card (Stripe)",
-      payment_date: new Date().toISOString().slice(0, 10),
-      reference_note: reference,
-      recorded_by: null,
-    } as Record<string, unknown>,
-    action: "CREATE",
-    org_id: orgId,
-    tenant_id: tenantId,
-    user_id: "",
-    user_name: "System · stripe-webhook",
-    user_role: "system",
-  });
+      user_id: "",
+      user_name: "System · stripe-webhook",
+      user_role: "system",
+    });
+  } catch (err) {
+    // Postgres 23505 on the external_reference unique index = the concurrent
+    // retry we lose; that's the correct answer, not a failure.
+    if ((err as { code?: string }).code === "23505") {
+      return NextResponse.json({ received: true, deduped: true });
+    }
+    throw err;
+  }
 
   return NextResponse.json({ received: true, kind: "rent" });
 }
@@ -142,25 +162,61 @@ async function handleSubscriptionCheckout(session: Stripe.Checkout.Session) {
     return NextResponse.json({ error: "Missing email or subscription id" }, { status: 400 });
   }
 
-  // Fetch the subscription to read its price → map to tier.
-  let tier = "unknown";
-  try {
-    const sub = await stripe.subscriptions.retrieve(stripeSubId);
-    const priceId = sub.items.data[0]?.price?.id;
-    tier = mapPriceToTier(priceId);
-  } catch (err) {
-    console.error("[webhooks/stripe] could not retrieve subscription", stripeSubId, err instanceof Error ? err.message : err);
+  // Prefer explicit tier metadata attached by /api/subscriptions/checkout;
+  // fall back to looking up the Stripe Price ID for legacy Payment Links.
+  const metaTier = session.metadata?.tier;
+  let tier =
+    metaTier === "starter" || metaTier === "professional" || metaTier === "enterprise"
+      ? metaTier
+      : "unknown";
+  if (tier === "unknown") {
+    try {
+      const sub = await stripe.subscriptions.retrieve(stripeSubId);
+      const priceId = sub.items.data[0]?.price?.id;
+      tier = mapPriceToTier(priceId);
+    } catch (err) {
+      console.error("[webhooks/stripe] could not retrieve subscription", stripeSubId, err instanceof Error ? err.message : err);
+    }
   }
 
-  // Idempotent insert — ON CONFLICT DO NOTHING on the UNIQUE session id.
-  await db().query(
-    `INSERT INTO pending_subscriptions
-       (stripe_session_id, stripe_customer_id, stripe_subscription_id,
-        customer_email, tier, amount_pence, currency)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     ON CONFLICT (stripe_session_id) DO NOTHING`,
-    [session.id, stripeCustId, stripeSubId, email, tier, amountTotal, currency],
+  // 109 / F10 — the ORIGINAL code did a raw INSERT with no writeWithAudit.
+  // New paying customers landed in pending_subscriptions with zero audit
+  // row — H1 violation on a revenue event. Now wrapped in writeWithAudit
+  // with a system actor (same shape the rent branch above uses). We dedupe
+  // by checking stripe_session_id first (the UNIQUE constraint still lives
+  // on the column, writeWithAudit doesn't touch ON CONFLICT so belt-and-
+  // braces).
+  const already = await db().query<{ id: string }>(
+    "SELECT id FROM pending_subscriptions WHERE stripe_session_id = $1 LIMIT 1",
+    [session.id],
   );
+  if (already.rows[0]) return NextResponse.json({ received: true, deduped: true, tier });
+
+  try {
+    await writeWithAudit({
+      table: "pending_subscriptions",
+      record: {
+        stripe_session_id: session.id,
+        stripe_customer_id: stripeCustId,
+        stripe_subscription_id: stripeSubId,
+        customer_email: email,
+        tier,
+        amount_pence: amountTotal,
+        currency,
+      } as Record<string, unknown>,
+      action: "CREATE",
+      // No org_id yet — this is pre-approval, so the audit row carries a null
+      // org and the platform-owner approval step will backfill one later.
+      user_id: "",
+      user_name: "System · stripe-webhook",
+      user_role: "system",
+    });
+  } catch (err) {
+    if ((err as { code?: string }).code === "23505") {
+      return NextResponse.json({ received: true, deduped: true, tier });
+    }
+    throw err;
+  }
 
   return NextResponse.json({ received: true, kind: "subscription", tier });
 }
@@ -173,22 +229,47 @@ function mapPriceToTier(priceId: string | undefined): string {
   return "unknown";
 }
 
-/** The customer cancelled (or we cancelled on their behalf). Mark the live sub. */
+/** The customer cancelled (or we cancelled on their behalf). Mark the live sub.
+ *  109 / F10 — now routed through writeWithAudit so the cancellation lands in
+ *  the audit chain with a system actor stamp. Was a raw UPDATE before. */
 async function handleSubscriptionCancelled(sub: Stripe.Subscription) {
-  await db().query(
-    "UPDATE org_subscriptions SET status = 'cancelled', cancel_at = now(), updated_at = now() WHERE stripe_subscription_id = $1",
+  const existing = await db().query<{ id: string; org_id: string }>(
+    "SELECT id, org_id FROM org_subscriptions WHERE stripe_subscription_id = $1 LIMIT 1",
     [sub.id],
   );
+  const row = existing.rows[0];
+  if (!row) return NextResponse.json({ received: true, cancelled: sub.id, unmatched: true });
+  await writeWithAudit({
+    table: "org_subscriptions",
+    record: { id: row.id, status: "cancelled", cancel_at: new Date().toISOString() } as Record<string, unknown>,
+    action: "UPDATE",
+    org_id: row.org_id,
+    user_id: "",
+    user_name: "System · stripe-webhook",
+    user_role: "system",
+  });
   return NextResponse.json({ received: true, cancelled: sub.id });
 }
 
-/** Card declined on renewal. Mark the sub past_due so a human sees it. */
+/** Card declined on renewal. Mark the sub past_due so a human sees it.
+ *  109 / F10 — now audited, same reason as above. */
 async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
   const subId = (invoice as unknown as { subscription?: string }).subscription;
   if (!subId) return NextResponse.json({ received: true, skipped: "no subscription on invoice" });
-  await db().query(
-    "UPDATE org_subscriptions SET status = 'past_due', updated_at = now() WHERE stripe_subscription_id = $1",
+  const existing = await db().query<{ id: string; org_id: string }>(
+    "SELECT id, org_id FROM org_subscriptions WHERE stripe_subscription_id = $1 LIMIT 1",
     [subId],
   );
+  const row = existing.rows[0];
+  if (!row) return NextResponse.json({ received: true, pastDue: subId, unmatched: true });
+  await writeWithAudit({
+    table: "org_subscriptions",
+    record: { id: row.id, status: "past_due" } as Record<string, unknown>,
+    action: "UPDATE",
+    org_id: row.org_id,
+    user_id: "",
+    user_name: "System · stripe-webhook",
+    user_role: "system",
+  });
   return NextResponse.json({ received: true, pastDue: subId });
 }

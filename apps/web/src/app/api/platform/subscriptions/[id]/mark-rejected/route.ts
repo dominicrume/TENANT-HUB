@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db } from "@tenant-hub/db";
+import { db, writeWithAudit } from "@tenant-hub/db";
 import { withRouteHandler } from "../../../../../../lib/api-handler";
 import { isPlatformOwner } from "../../../../../../lib/user-admin";
 
@@ -21,15 +21,28 @@ export const POST = withRouteHandler({ resource: "sessions", action: "update" },
   const body = (await req.json().catch(() => ({}))) as { reason?: string };
   const reason = (body.reason ?? "").slice(0, 500);
 
-  const result = await db().query<{ id: string }>(
-    `UPDATE pending_subscriptions
-        SET status          = 'rejected',
-            rejected_at     = now(),
-            rejected_reason = NULLIF($2, '')
-      WHERE id = $1 AND status = 'pending'
-      RETURNING id`,
-    [id, reason],
+  // 109 / F11 — see sibling mark-approved route for why the raw UPDATE was
+  // wrong. Rejecting a paying customer must land in the audit chain.
+  const existing = await db().query<{ id: string; status: string }>(
+    "SELECT id, status FROM pending_subscriptions WHERE id = $1 LIMIT 1",
+    [id],
   );
-  if (!result.rows[0]) return NextResponse.json({ error: "Not found or already handled" }, { status: 404 });
+  if (!existing.rows[0]) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (existing.rows[0].status !== "pending") {
+    return NextResponse.json({ error: "Not found or already handled" }, { status: 404 });
+  }
+
+  await writeWithAudit({
+    table: "pending_subscriptions",
+    record: {
+      id,
+      status: "rejected",
+      rejected_at: new Date().toISOString(),
+      rejected_reason: reason || null,
+    } as Record<string, unknown>,
+    action: "UPDATE",
+    org_id: auth.actor.org_id,
+    ...auth.actor,
+  });
   return NextResponse.json({ ok: true });
 });
