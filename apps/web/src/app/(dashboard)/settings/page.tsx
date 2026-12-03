@@ -14,8 +14,9 @@ import { useAuth } from "../../../contexts/AuthContext";
 import { formatDateTime, truncateHash } from "../../../lib/format";
 import { SecurityTab } from "../../../components/settings/SecurityTab";
 import { IntegrationsTab } from "../../../components/settings/IntegrationsTab";
+import { AiKeyPanel } from "../../../components/settings/AiKeyPanel";
 
-type Tab = "users" | "security" | "charges" | "brands" | "billing" | "integrations" | "blockchain";
+type Tab = "users" | "security" | "charges" | "brands" | "billing" | "integrations" | "ai" | "blockchain";
 
 interface Profile { id: string; full_name: string; role: string; email: string | null }
 
@@ -274,6 +275,7 @@ export default function SettingsPage() {
     { key: "brands", label: "Brands" },
     { key: "billing", label: "Billing" },
     { key: "integrations", label: "Integrations" },
+    { key: "ai", label: "AI key" },
     { key: "blockchain", label: "Blockchain status" },
   ];
 
@@ -569,6 +571,8 @@ export default function SettingsPage() {
         {tab === "security" && <SecurityTab />}
 
         {tab === "integrations" && <IntegrationsTab />}
+
+        {tab === "ai" && <AiKeyPanel />}
 
         {tab === "blockchain" && (
           <section className="card">
