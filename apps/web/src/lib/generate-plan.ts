@@ -1,22 +1,20 @@
 import { complete, activeProvider } from "@tenant-hub/ai";
-import { db, writeWithAudit } from "@tenant-hub/db";
-import { SupabaseClient } from "@supabase/supabase-js";
+import { db, insertDocumentBlob, writeWithAudit } from "@tenant-hub/db";
 
+/**
+ * 110 / M7 — storage moved off Supabase Storage onto Railway's own file
+ * layer (packages/db). The markdown is stored as a document_blob and
+ * referenced as /api/documents/<blobId>/file, the same pattern every other
+ * document upload uses (the hb_document_url field, the units/media
+ * galleries, etc.). No external bucket, no public URL to rotate.
+ */
 export async function generateSupportPlan(
   tenantId: string,
-  tenant: Record<string, any>,
+  tenant: Record<string, unknown>,
   actor: { user_id: string; user_name: string; user_role: string; org_id?: string },
-  supabase: SupabaseClient<any, any, any> | null
-) {
-  if (activeProvider() === "none") {
-    throw new Error("No AI provider configured");
-  }
-  // Supabase Storage is what "tenant-documents" lives in — there's no Railway
-  // equivalent yet (DECISIONS D27). Fail clearly before spending an AI call
-  // on a document we already know we can't store.
-  if (!supabase) {
-    throw new Error("Document storage is not configured on this environment yet.");
-  }
+): Promise<string> {
+  if (activeProvider() === "none") throw new Error("No AI provider configured");
+  if (!actor.org_id) throw new Error("Missing organisation on actor");
 
   const prompt = `You are generating a formal "Reliance Support Plan" for a supported housing tenant.
 Please write a professional, comprehensive support plan in Markdown format based on the following details:
@@ -29,8 +27,8 @@ Please write a professional, comprehensive support plan in Markdown format based
 - Probation Officer: ${tenant.probation_officer || "Unknown"}
 - Next of Kin: ${tenant.nok_name || "Unknown"} (${tenant.nok_relationship || "Unknown"})
 
-Structure the document with clear headings: 
-1. Personal Overview 
+Structure the document with clear headings:
+1. Personal Overview
 2. Health & Wellbeing (mention GP details)
 3. Risk & Probation (mention Probation details if applicable)
 4. Emergency Contacts (mention Next of Kin)
@@ -42,17 +40,14 @@ Write it in a formal, supportive, UK-English tone suitable for a housing associa
   const markdown = rawMarkdown.replace(/^```(?:markdown)?/i, "").replace(/```$/, "").trim();
 
   const fileName = `support-plan-${tenantId}-${Date.now()}.md`;
-  const blob = new Blob([markdown], { type: "text/markdown" });
-
-  const { data: uploadData, error: uploadErr } = await supabase.storage
-    .from("tenant-documents")
-    .upload(fileName, blob, { contentType: "text/markdown" });
-
-  if (uploadErr) {
-    throw new Error(`Failed to upload document: ${uploadErr.message}`);
-  }
-
-  const publicUrl = supabase.storage.from("tenant-documents").getPublicUrl(uploadData.path).data.publicUrl;
+  const bytes = Buffer.from(markdown, "utf8");
+  const blobId = await insertDocumentBlob(db(), {
+    orgId: actor.org_id,
+    fileName,
+    mimeType: "text/markdown",
+    data: bytes,
+  });
+  const fileUrl = `/api/documents/${blobId}/file`;
 
   await writeWithAudit({
     table: "tenant_documents",
@@ -60,7 +55,7 @@ Write it in a formal, supportive, UK-English tone suitable for a housing associa
     record: {
       tenant_id: tenantId,
       name: "Reliance Support Plan (AI Generated)",
-      file_url: publicUrl,
+      file_url: fileUrl,
       uploaded_by: actor.user_name,
     } as Record<string, unknown>,
     ...actor,
@@ -74,5 +69,5 @@ Write it in a formal, supportive, UK-English tone suitable for a housing associa
     ...actor,
   });
 
-  return publicUrl;
+  return fileUrl;
 }

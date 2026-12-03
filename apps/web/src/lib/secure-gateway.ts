@@ -1,37 +1,44 @@
 /**
  * Server-side SecureDbGateway implementation injected into packages/ai.
- * Built from the RLS-respecting server client (H2: the AI never sees the
- * service-role key and can only read what the current user can read).
+ *
+ * 110 / M7 — rewritten off the Supabase RLS-scoped client onto the pg driver.
+ * On Railway the superuser pool bypasses RLS entirely, so "RLS-respecting"
+ * stopped being true the day we moved off Supabase. We enforce scope in the
+ * gateway itself now: every read filters by `org_id` (and later landlord_id
+ * where it matters) so the AI never sees cross-org data regardless of what
+ * the caller asks for. H2 still holds — the AI never gets a raw DbClient or
+ * an escape hatch, only the three methods on this gateway.
  */
 import type { SecureDbGateway } from "@tenant-hub/ai";
 import type { CanonicalTenant } from "@tenant-hub/validation";
-import { createSupabaseServer } from "./supabase-server";
+import { db } from "@tenant-hub/db";
+import type { Actor } from "./api-auth";
 
-export function makeSecureGateway(): SecureDbGateway {
-  const supabase = createSupabaseServer();
+export function makeSecureGateway(actor: Actor): SecureDbGateway {
+  const orgId = actor.org_id;
 
   return {
     async readTenants() {
-      const { data } = await supabase
-        .from("tenants")
-        .select("*")
-        .eq("is_active", true)
-        .eq("is_archived", false);
-      return (data ?? []) as CanonicalTenant[];
+      if (!orgId) return [];
+      const r = await db().query<CanonicalTenant>(
+        "SELECT * FROM tenants WHERE org_id = $1 AND is_active = true AND is_archived = false",
+        [orgId],
+      );
+      return r.rows;
     },
 
     async readSessions(tenantId: string) {
-      const { data } = await supabase
-        .from("sessions")
-        .select("id, session_type, session_date, notes")
-        .eq("tenant_id", tenantId)
-        .order("created_at", { ascending: false });
-      return (data ?? []) as Array<{
-        id: string;
-        session_type: string;
-        session_date: string;
-        notes: string;
-      }>;
+      if (!orgId) return [];
+      // Scope by org_id too — the tenantId alone could be any org's; the
+      // join ensures the tenant actually belongs to this caller's org.
+      const r = await db().query<{ id: string; session_type: string; session_date: string; notes: string }>(
+        `SELECT s.id, s.session_type, s.session_date, s.notes
+           FROM sessions s JOIN tenants t ON t.id = s.tenant_id
+          WHERE s.tenant_id = $1 AND t.org_id = $2
+          ORDER BY s.created_at DESC`,
+        [tenantId, orgId],
+      );
+      return r.rows;
     },
 
     async enqueueProposal(proposal) {

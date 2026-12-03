@@ -11,7 +11,6 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { createClient } from "@supabase/supabase-js";
 import type { CanonicalTenant } from "@tenant-hub/validation";
 
 export function useTenants() {
@@ -42,32 +41,20 @@ export function useTenants() {
 
   useEffect(() => { void fetchTenants(); }, [fetchTenants]);
 
+  // 110 / M7 — Supabase Realtime is gone. We're on Railway Postgres; there's
+  // no realtime channel to subscribe to and no NEXT_PUBLIC_SUPABASE_* keys to
+  // read. Replaced with a 30s background re-poll + a refresh on tab focus. A
+  // user who stays on this screen sees the count drift at most 30s out of
+  // date; a user who switches tabs and back sees a fresh fetch immediately.
+  // H8 still holds: fetchTenants() replaces the whole list atomically, so a
+  // populated list is never blanked by an in-flight refresh.
   useEffect(() => {
-    // We only need the anon key for realtime subscription to work
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!url || !anonKey) return;
-
-    const supabase = createClient(url, anonKey);
-    const channel = supabase
-      .channel('schema-db-changes')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'tenants',
-        },
-        (payload) => {
-          // payload previously logged verbatim — contained tenant rows (PII).
-          // Removed 109; the UI refresh itself is the signal, not the stdout line.
-          void payload; void fetchTenants();
-        }
-      )
-      .subscribe();
-
+    const interval = setInterval(() => { void fetchTenants(); }, 30_000);
+    const onFocus = () => { void fetchTenants(); };
+    window.addEventListener("focus", onFocus);
     return () => {
-      void supabase.removeChannel(channel);
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
     };
   }, [fetchTenants]);
 

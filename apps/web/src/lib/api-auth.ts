@@ -5,19 +5,14 @@
  * findSessionByTokenHash() path middleware and /api/auth/verify already use.
  * Routes treat a null return as 401 (never silent).
  *
- * `supabase` is kept on the returned shape for the routes not yet migrated
- * off direct Supabase table queries (packages/db is THE write path per
- * CLAUDE.md, but plenty of reads still go through @supabase/ssr). Its
- * construction is wrapped in try/catch: with no Supabase project configured
- * (DECISIONS D27, Railway-only), `createSupabaseServer()` throws, and that
- * must not take authentication down with it — a route that doesn't touch
- * `.supabase` (or that's been migrated to packages/db) has no reason to 500
- * just because an unrelated client failed to construct.
+ * 110 / M7 — the `.supabase` field is gone from ApiAuth. We're on Railway
+ * Postgres end-to-end; every read and write runs through packages/db's pg
+ * driver, which the lint + architecture test already enforce. Routes that
+ * previously destructured `auth.supabase` have been migrated to pg.
  */
 import { db, hasDatabaseUrl, findSessionByTokenHash } from "@tenant-hub/db";
 import { hashToken, type UserRole } from "@tenant-hub/auth";
 import { readSessionToken } from "./session-cookie";
-import { createSupabaseServer } from "./supabase-server";
 
 export interface Actor {
   user_id: string;
@@ -39,7 +34,6 @@ export interface Actor {
 }
 
 export interface ApiAuth {
-  supabase: ReturnType<typeof createSupabaseServer>;
   actor: Actor;
 }
 
@@ -52,21 +46,7 @@ export async function getApiAuth(): Promise<ApiAuth | null> {
   const session = await findSessionByTokenHash(db(), hashToken(token)).catch(() => null);
   if (!session) return null;
 
-  // Typed as non-null to match the ~30 existing callers that destructure
-  // `auth.supabase` without a null check (most not yet migrated off it).
-  // When it fails to construct, those specific callers still 500 on first
-  // use exactly as they did before this change — no regression — while
-  // every OTHER route, including the ones that no longer touch `.supabase`
-  // at all, gets a correctly authenticated actor regardless.
-  let supabase: ReturnType<typeof createSupabaseServer>;
-  try {
-    supabase = createSupabaseServer();
-  } catch {
-    supabase = null as unknown as ReturnType<typeof createSupabaseServer>;
-  }
-
   return {
-    supabase,
     actor: {
       user_id: session.profileId,
       user_name: session.fullName || session.email,
@@ -82,15 +62,10 @@ export async function getApiAuth(): Promise<ApiAuth | null> {
 
 /**
  * Best-effort previous audit hash for a record, to chain the audit log.
- * Takes `supabase` for call-site compatibility with the ~2 remaining callers
- * not yet migrated off it, but ignores it — audit_logs has no RLS boundary
- * a caller needs (writeWithAudit already scopes the write itself), so this
- * reads via packages/db directly rather than needing Supabase configured.
+ * 110 / M7 — previously took a Supabase client for shape-compatibility with
+ * old callers; now just reads via packages/db directly.
  */
-export async function latestAuditHash(
-  _supabase: ReturnType<typeof createSupabaseServer>,
-  recordId: string,
-): Promise<string | undefined> {
+export async function latestAuditHash(recordId: string): Promise<string | undefined> {
   const r = await db().query<{ blockchain_hash: string }>(
     "SELECT blockchain_hash FROM audit_logs WHERE record_id = $1 ORDER BY created_at DESC LIMIT 1",
     [recordId]);

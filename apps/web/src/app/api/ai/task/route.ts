@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ response: "No AI provider is configured." });
   }
 
-  const gateway = makeSecureGateway();
+  const gateway = makeSecureGateway(auth.actor);
   let facts: string[] = [];
   try {
     if (body.tenantId) {

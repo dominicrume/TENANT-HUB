@@ -111,7 +111,7 @@ export async function POST(req: Request) {
     if (parsed.data.entry_method === "ocr" && (data as any)?.[0]?.id) {
       const tenantId = (data as any)[0].id;
       // We don't await this so it happens in the background, but we wrap it in a catch to avoid unhandled rejections
-      generateSupportPlan(tenantId, recordToInsert, auth.actor, auth.supabase)
+      generateSupportPlan(tenantId, recordToInsert, auth.actor)
         .catch(err => console.error(`[AI Pipeline] Failed to generate support plan for OCR tenant ${tenantId}:`, err));
     }
 

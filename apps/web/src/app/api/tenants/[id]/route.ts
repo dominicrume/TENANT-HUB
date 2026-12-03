@@ -74,7 +74,7 @@ export async function PATCH(req: Request, { params }: Params) {
     // comment for why that was wrong. Uniqueness lives on tenancies via
     // migration 051, not on tenants.room_number which is just a label.
 
-    const prev = await latestAuditHash(auth.supabase, params.id);
+    const prev = await latestAuditHash(params.id);
 
     // 109 / F18 + F19 — the strip-HB-fields block that lived here was the
     // smoking gun for the "Please fix: hb_document_url, HB Reference Number,
@@ -168,7 +168,7 @@ export async function DELETE(_req: Request, { params }: Params) {
     const existing = await db().query(`SELECT id FROM tenants WHERE id = $1 AND org_id = $2${scope.sql}`, [params.id, auth.actor.org_id, ...scope.params]);
     if (!existing.rows[0]) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
 
-    const prev = await latestAuditHash(auth.supabase, params.id);
+    const prev = await latestAuditHash(params.id);
     const { data } = await writeWithAudit({
       table: "tenants",
       record: { id: params.id, is_archived: true } as Record<string, unknown>,

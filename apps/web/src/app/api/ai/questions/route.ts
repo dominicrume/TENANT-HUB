@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   if (!tenantId) return NextResponse.json({ error: "tenantId required" }, { status: 400 });
 
   try {
-    const questions = await generateSessionQuestions(tenantId, makeSecureGateway());
+    const questions = await generateSessionQuestions(tenantId, makeSecureGateway(auth.actor));
     return NextResponse.json(questions);
   } catch (err) {
     const message = toSafeErrorMessage(err, "Unknown error");

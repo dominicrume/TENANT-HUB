@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
   try {
-    const publicUrl = await generateSupportPlan(tenantId, tenant, auth.actor, auth.supabase);
+    const publicUrl = await generateSupportPlan(tenantId, tenant, auth.actor);
     return NextResponse.json({ success: true, file_url: publicUrl });
   } catch (err) {
     console.error("[generate-plan]", err);

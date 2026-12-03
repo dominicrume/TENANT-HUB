@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const gateway = makeSecureGateway();
+    const gateway = makeSecureGateway(auth.actor);
     const tenants = await gateway.readTenants();
     const tenant = tenants.find((t: any) => t.id === tenantId);
     const sessions = await gateway.readSessions(tenantId);

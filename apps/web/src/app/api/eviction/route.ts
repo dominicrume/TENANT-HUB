@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   if (!body?.tenantId) return NextResponse.json({ error: "tenantId required" }, { status: 422 });
 
   try {
-    const prev = await latestAuditHash(auth.supabase, body.tenantId);
+    const prev = await latestAuditHash(body.tenantId);
     const { audit_hash } = await writeWithAudit({
       table: "tenants",
       record: {
