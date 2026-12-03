@@ -117,36 +117,16 @@ const EDITABLE_STRING_FIELDS = [
   "hb_reference_number", "hb_claim_date", "hb_document_url"
 ] as const;
 
-/** 115 — pg serialises DATE columns as JS Date, which JSON.stringify writes as
- *  an ISO datetime "2026-10-02T00:00:00.000Z". <input type="date"> rejects that
- *  format and renders empty. Staff then saw empty DOB / Moved-in Date on an
- *  edit — thought nothing was on file — hit Save without filling them in — the
- *  schema demanded a past date — save failed → "the save doesn't save" bug
- *  Rume hit on 2026-12-03. Normalise every date field to YYYY-MM-DD before it
- *  reaches form state. */
-function toDateInput(v: unknown): string {
-  if (v == null) return "";
-  if (typeof v === "string") {
-    // Already YYYY-MM-DD? keep.
-    if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
-    // ISO datetime? take the date part.
-    const m = v.match(/^(\d{4}-\d{2}-\d{2})/);
-    if (m) return m[1]!;
-    const d = new Date(v);
-    if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
-    return "";
-  }
-  if (v instanceof Date && !isNaN(v.getTime())) return v.toISOString().slice(0, 10);
-  return "";
-}
-
+// 117 — the toDateInput helper is now in a shared lib, used at every "server
+// data lands in form state" seam across the app. See lib/date-input.ts.
+import { toDateInput as toDateInputShared } from "../../../../lib/date-input";
 const DATE_FIELDS = new Set<string>(["dob", "moved_in", "date_entry_uk", "hb_claim_date"]);
 
 function toForm(t: CanonicalTenant): FormState {
   const f: FormState = {};
   for (const k of EDITABLE_STRING_FIELDS) {
     const raw = t[k] as unknown;
-    f[k] = DATE_FIELDS.has(k) ? toDateInput(raw) : (typeof raw === "string" ? raw : (raw as string | undefined) ?? "");
+    f[k] = DATE_FIELDS.has(k) ? toDateInputShared(raw) : (typeof raw === "string" ? raw : (raw as string | undefined) ?? "");
   }
   f["title"] = t.title ?? "";
   f["benefit_type"] = t.benefit_type ?? "";

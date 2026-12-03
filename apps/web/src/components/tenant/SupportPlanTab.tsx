@@ -5,6 +5,7 @@ import { CanonicalTenant } from "@tenant-hub/validation";
 import { SUPPORT_PLAN_PRESETS, SupportPlan, SupportPlanObjective, SupportPlanStep } from "@tenant-hub/validation";
 import { DigitalSignaturePad } from "../form/DigitalSignaturePad";
 import { useAuth } from "../../contexts/AuthContext";
+import { toDateInput } from "../../lib/date-input";
 
 export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?: CanonicalTenant }) {
   const { profile } = useAuth();
@@ -21,7 +22,17 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
       const match = forms.find((f: any) => f.template_id === "reliance-support-plan");
       
       if (match && match.data && Object.keys(match.data).length > 0) {
-        setData(match.data as SupportPlan);
+        // 117 — initial_date and review_date on a stored plan may have been
+        // written as ISO datetime by an earlier code path (or round-tripped
+        // through a timestamptz column). Normalise before they reach the
+        // date inputs — otherwise the fields render empty and the user hits
+        // the same save-fails class as the tenant edit date bug.
+        const stored = match.data as SupportPlan;
+        setData({
+          ...stored,
+          initial_date: toDateInput(stored.initial_date),
+          review_date: toDateInput(stored.review_date),
+        });
       } else if (tenant) {
         // Auto-populate for the first time
         const initialPlan: SupportPlan = {

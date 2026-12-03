@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { RecordFields } from "../../../../../components/intake/RecordFields";
 import { useIntakeSuggestions } from "../../../../../components/intake/useIntakeSuggestions";
+import { normaliseDates, DATE_INPUT_FIELDS } from "../../../../../lib/date-input";
 import { useAuth } from "../../../../../contexts/AuthContext";
 import { hashRecord } from "../../../../../lib/hash";
 import { TenantCreateSchema } from "@tenant-hub/validation";
@@ -31,7 +32,14 @@ export default function ReviewPage() {
     const res = await fetch(`/api/drafts/${draftId}`, { cache: "no-store" });
     if (res.ok) {
       const d = (await res.json()) as Draft;
-      setData((d.machine_state?.extracted as Record<string, unknown>) ?? {});
+      // 117 — normalise any ISO-datetime date values into YYYY-MM-DD before
+      // they land in form state. Without this, an intake whose draft was
+      // ever prefilled from a tenant row (or an OCR extractor that wrote a
+      // full ISO datetime) shows empty date inputs; staff then saves and
+      // the schema's UkPastDateSchema rejects the null — the "save a new
+      // tenant is failing" bug Rume reported 2026-12-03.
+      const extracted = (d.machine_state?.extracted as Record<string, unknown>) ?? {};
+      setData(normaliseDates(extracted, DATE_INPUT_FIELDS));
       setCarried((d.machine_state as unknown as Record<string, unknown>) ?? {});
       setMode(d.machine_state?.input_mode ?? "manual");
     }

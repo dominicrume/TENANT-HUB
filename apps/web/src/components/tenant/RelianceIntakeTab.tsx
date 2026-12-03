@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { CanonicalTenant, ReliancePack } from "@tenant-hub/validation";
 import { DigitalSignaturePad } from "../form/DigitalSignaturePad";
+import { toDateInput } from "../../lib/date-input";
 
 // The tabs inside the Reliance Intake wizard
 type Step = "dashboard" | "referral" | "missing-person" | "consents";
@@ -25,6 +26,10 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
         setData(match.data as ReliancePack);
       } else if (tenant) {
         // First time loading - Auto Populate from Core Tenant!
+                // 117 — tenant.dob comes from pg as an ISO datetime; HTML date inputs
+        // reject that and render empty, same silent-save class as commit 115.
+        // Normalise before seeding the pack.
+        const dobNorm = toDateInput(tenant.dob);
         const initialPack: ReliancePack = {
           tracker: {},
           referral: {
@@ -32,7 +37,7 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
             title: tenant.title,
             first_name: tenant.full_name?.split(" ")[0],
             surname: tenant.full_name?.split(" ").slice(1).join(" "),
-            dob: tenant.dob,
+            dob: dobNorm,
             nino: tenant.nino,
             mobile_no: tenant.mobile,
             home_no: tenant.mobile, // Fallback
@@ -49,7 +54,7 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
           },
           missing_person: {
             full_name: tenant.full_name,
-            dob: tenant.dob,
+            dob: dobNorm,
             nino: tenant.nino,
             mobile_number: tenant.mobile,
             address: tenant.address,
