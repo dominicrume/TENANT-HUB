@@ -42,6 +42,15 @@ export default function PropertyDetailPage() {
   const [roomBusy, setRoomBusy] = useState(false);
   const [roomError, setRoomError] = useState<string | null>(null);
 
+  // 112 — Matlub's October ask. Bulk mode: add 10 rooms in one submit instead
+  // of 10 separate click-type-click-type cycles. Toggled from the Add room UI;
+  // same submit button, different payload.
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkCount, setBulkCount] = useState(10);
+  const [bulkPrefix, setBulkPrefix] = useState("Room");
+  const [bulkStart, setBulkStart] = useState(1);
+  const [bulkResult, setBulkResult] = useState<{ created: string[]; skipped: string[] } | null>(null);
+
   const [tenancyForUnit, setTenancyForUnit] = useState<string | null>(null);
   const [mediaForUnit, setMediaForUnit] = useState<string | null>(null);
 
@@ -129,8 +138,24 @@ export default function PropertyDetailPage() {
 
   async function addRoom(e: React.FormEvent) {
     e.preventDefault();
-    if (!roomRef.trim()) return;
-    setRoomBusy(true); setRoomError(null);
+    setRoomBusy(true); setRoomError(null); setBulkResult(null);
+    if (bulkMode) {
+      // 112 / Bulk path
+      if (bulkCount < 1) { setRoomBusy(false); setRoomError("Count must be at least 1."); return; }
+      if (bulkCount > 50) { setRoomBusy(false); setRoomError("Up to 50 rooms per bulk add."); return; }
+      const res = await fetch("/api/units/bulk", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ property_id: id, count: bulkCount, prefix: bulkPrefix.trim() || "Room", start: bulkStart, unit_class: roomClass }),
+      });
+      setRoomBusy(false);
+      const b = await res.json().catch(() => null);
+      if (!res.ok) { setRoomError(b?.error ?? "Could not add the rooms"); return; }
+      setBulkResult({ created: b.created ?? [], skipped: b.skipped ?? [] });
+      void load();
+      return;
+    }
+    // Single path
+    if (!roomRef.trim()) { setRoomBusy(false); return; }
     const res = await fetch("/api/units", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ property_id: id, reference: roomRef, unit_class: roomClass }),
@@ -223,16 +248,51 @@ export default function PropertyDetailPage() {
         </div>
         {addingRoom && (
           <form onSubmit={addRoom} className="li" style={{ display: "grid", gap: 10 }}>
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <label style={{ flex: 1, minWidth: 140 }}><span className="lbl">Room</span>
-                <input value={roomRef} onChange={(e) => setRoomRef(e.target.value)} required placeholder="Room 4" style={inp} /></label>
-              {/* Room type stays "supported" — "remove residential and commercial"
-                  (walkthrough 2026-10-09). The field is kept in state so the
-                  enum can be exposed again without touching the save path. */}
-              <input type="hidden" value={roomClass} readOnly onChange={(e) => setRoomClass(e.target.value)} />
+            {/* Mode toggle: one room vs many. "Add 10 rooms" was Matlub's October ask. */}
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button" onClick={() => { setBulkMode(false); setBulkResult(null); setRoomError(null); }}
+                className={!bulkMode ? "rel sm" : "btn ghost sm"} style={{ fontSize: 12 }}>One room</button>
+              <button type="button" onClick={() => { setBulkMode(true); setRoomError(null); }}
+                className={bulkMode ? "rel sm" : "btn ghost sm"} style={{ fontSize: 12 }}>Many rooms</button>
             </div>
+            {bulkMode ? (
+              <>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <label style={{ flex: "0 0 90px" }}><span className="lbl">How many</span>
+                    <input type="number" min={1} max={50} value={bulkCount} onChange={(e) => setBulkCount(Math.max(1, Math.min(50, Number(e.target.value) || 0)))} style={inp} /></label>
+                  <label style={{ flex: "1 1 160px" }}><span className="lbl">Name prefix</span>
+                    <input value={bulkPrefix} onChange={(e) => setBulkPrefix(e.target.value)} placeholder="Room" style={inp} /></label>
+                  <label style={{ flex: "0 0 100px" }}><span className="lbl">Start number</span>
+                    <input type="number" min={1} value={bulkStart} onChange={(e) => setBulkStart(Math.max(1, Number(e.target.value) || 1))} style={inp} /></label>
+                </div>
+                <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                  Will create: <b>{`${(bulkPrefix.trim() || "Room")} ${bulkStart}`}</b>
+                  {bulkCount > 1 && <> through <b>{`${(bulkPrefix.trim() || "Room")} ${bulkStart + bulkCount - 1}`}</b></>}.
+                  Duplicates on this property are skipped.
+                </p>
+              </>
+            ) : (
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <label style={{ flex: 1, minWidth: 140 }}><span className="lbl">Room</span>
+                  <input value={roomRef} onChange={(e) => setRoomRef(e.target.value)} required={!bulkMode} placeholder="Room 4" style={inp} /></label>
+                {/* Room type stays "supported" — "remove residential and commercial"
+                    (walkthrough 2026-10-09). The field is kept in state so the
+                    enum can be exposed again without touching the save path. */}
+                <input type="hidden" value={roomClass} readOnly onChange={(e) => setRoomClass(e.target.value)} />
+              </div>
+            )}
             {roomError && <p style={{ color: "var(--brick)", fontSize: 13, margin: 0 }}>{roomError}</p>}
-            <div><button type="submit" className="rel" disabled={roomBusy || !roomRef.trim()}>{roomBusy ? "Adding…" : "Add room"}</button></div>
+            {bulkResult && (
+              <p style={{ color: "var(--live, #1e7f4f)", fontSize: 13, margin: 0 }}>
+                ✓ Added {bulkResult.created.length} room{bulkResult.created.length === 1 ? "" : "s"}
+                {bulkResult.skipped.length > 0 && ` (skipped ${bulkResult.skipped.length} already here: ${bulkResult.skipped.join(", ")})`}.
+              </p>
+            )}
+            <div>
+              <button type="submit" className="rel" disabled={roomBusy || (!bulkMode && !roomRef.trim())}>
+                {roomBusy ? "Adding…" : bulkMode ? `Add ${bulkCount} rooms` : "Add room"}
+              </button>
+            </div>
           </form>
         )}
         {units.length === 0 && !addingRoom ? (
