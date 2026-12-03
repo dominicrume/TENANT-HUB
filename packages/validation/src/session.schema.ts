@@ -8,6 +8,15 @@ import { UkDateSchema } from "./primitives";
 export const SessionTypeSchema = z.enum(["daily", "weekly", "monthly"]);
 export type SessionType = z.infer<typeof SessionTypeSchema>;
 
+// 114 — structured support sessions (Rume 2026-12-03). "kind" separates the
+// ~1-hour Support session from the ~15-min Wellbeing check. "mode" is how
+// it happened. The pre-existing `session_type` (daily/weekly/monthly) is
+// orthogonal and kept for back-compat with existing rows.
+export const SessionKindSchema = z.enum(["support_session", "wellbeing_check"]);
+export const SessionModeSchema = z.enum(["in_person", "phone", "text", "video"]);
+export type SessionKind = z.infer<typeof SessionKindSchema>;
+export type SessionMode = z.infer<typeof SessionModeSchema>;
+
 export const SessionSchema = z.object({
   id: z.string().uuid(),
   tenant_id: z.string().uuid(),
@@ -23,6 +32,12 @@ export const SessionSchema = z.object({
   worker_signed_at: z.string().nullable().optional(),
   tenant_signature: z.string().nullable().optional(),
   tenant_signed_at: z.string().nullable().optional(),
+  // 114 — new structured fields. Nullable for back-compat with pre-114 rows.
+  kind: SessionKindSchema.nullable().optional(),
+  mode: SessionModeSchema.nullable().optional(),
+  attended: z.boolean().nullable().optional(),
+  everything_ok: z.boolean().nullable().optional(),
+  duration_minutes: z.number().int().positive().nullable().optional(),
 });
 
 export const SessionCreateSchema = SessionSchema.omit({
@@ -30,6 +45,13 @@ export const SessionCreateSchema = SessionSchema.omit({
   entered_by: true,
   blockchain_hash: true,
   created_at: true,
+}).extend({
+  /** 114 — optional per-objective notes for a support_session. The objective_id
+   *  is one of the ids in SUPPORT_PLAN_PRESETS (e.g. "aew-bank", "bh-gp"). */
+  area_notes: z.array(z.object({
+    objective_id: z.string().min(1).max(64),
+    notes: z.string().min(1),
+  })).optional(),
 });
 
 export type Session = z.infer<typeof SessionSchema>;

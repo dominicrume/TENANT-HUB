@@ -66,10 +66,15 @@ export async function POST(req: Request) {
   if (!inScope) return NextResponse.json({ error: "That tenant is not in your active landlord's portfolio." }, { status: 403 });
 
   try {
+    // 114 — strip area_notes from the row we write; it lands in a sibling
+    // table after the session is created. Session writeWithAudit still gets
+    // the full canonical set it already knew about (plus kind/mode/attended/
+    // everything_ok/duration_minutes from migration 071).
+    const { area_notes: areaNotes, ...sessionRecord } = parsed.data as typeof parsed.data & { area_notes?: Array<{ objective_id: string; notes: string }> };
     const { data } = await writeWithAudit({
       table: "sessions",
       record: {
-        ...parsed.data,
+        ...sessionRecord,
         entered_by: auth.actor.user_id,
         entered_by_name: auth.actor.user_name,
       } as Record<string, unknown>,
@@ -77,6 +82,26 @@ export async function POST(req: Request) {
       tenant_id: parsed.data.tenant_id,
       ...auth.actor,
     });
+
+    // Per-area notes for a support_session. One row per area touched this
+    // session; a wellbeing_check won't carry any (frontend doesn't send any).
+    const sessionId = (data as { id?: string }).id;
+    if (sessionId && Array.isArray(areaNotes) && areaNotes.length > 0) {
+      for (const an of areaNotes) {
+        await writeWithAudit({
+          table: "session_area_notes",
+          record: {
+            session_id: sessionId,
+            objective_id: an.objective_id,
+            notes: an.notes,
+          } as Record<string, unknown>,
+          action: "CREATE",
+          tenant_id: parsed.data.tenant_id,
+          ...auth.actor,
+        });
+      }
+    }
+
     return NextResponse.json(data, { status: 201 });
   } catch (err) {
     const message = toSafeErrorMessage(err, "Unknown error");

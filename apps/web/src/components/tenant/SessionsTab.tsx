@@ -5,13 +5,29 @@
  */
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session, SessionType } from "@tenant-hub/validation";
+import { SUPPORT_PLAN_PRESETS, type SupportPlan } from "@tenant-hub/validation";
 import { AiAssist } from "../AiAssist";
 import { formatShortDate, truncateHash } from "../../lib/format";
 import { downloadSessionAsWord, printSession } from "../../lib/session-export";
 import { DigitalSignaturePad } from "../form/DigitalSignaturePad";
 import { useAuth } from "../../contexts/AuthContext";
+
+// 114 — Structured support sessions. SUPPORT_PLAN_PRESETS carries the
+// catalog of objectives Rume described (Banking, GP, Dentist, Mental
+// health, Employment…); the tenant's SupportPlan ticks which ones are
+// active. The session form only shows note boxes for the active ones —
+// everyone else stays off the form so the worker isn't drowning in choices.
+type ObjectiveMeta = { id: string; title: string; category: string };
+function flattenPresets(): ObjectiveMeta[] {
+  const out: ObjectiveMeta[] = [];
+  for (const cat of SUPPORT_PLAN_PRESETS) {
+    for (const obj of cat.objectives) out.push({ id: obj.id, title: obj.title, category: cat.category });
+  }
+  return out;
+}
+const OBJECTIVE_BY_ID: Record<string, ObjectiveMeta> = Object.fromEntries(flattenPresets().map((o) => [o.id, o]));
 
 const TYPE_BORDER: Record<string, string> = {
   daily: "#E8A84C",
@@ -55,15 +71,57 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
   const [viewMode, setViewMode] = useState<"history" | "quarterly">("history");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
+  // 114 — Structured session state.
+  const [kind, setKind] = useState<"support_session" | "wellbeing_check">("support_session");
+  const [mode, setMode] = useState<"in_person" | "phone" | "text" | "video">("in_person");
+  const [attended, setAttended] = useState<boolean>(true);
+  const [duration, setDuration] = useState<number>(60);
+  const [everythingOk, setEverythingOk] = useState<boolean>(true);
+  // The tenant's active objectives (from their Support Plan) + the per-objective notes typed in.
+  const [activeObjectives, setActiveObjectives] = useState<ObjectiveMeta[]>([]);
+  const [areaNotes, setAreaNotes] = useState<Record<string, string>>({});
+  // Last session's objectives — the Golden Thread prompt.
+  const [lastCovered, setLastCovered] = useState<{ when: string; ids: string[] } | null>(null);
+
   const load = useCallback(async () => {
     const res = await fetch(`/api/sessions?tenantId=${tenantId}`);
     if (res.ok) setSessions((await res.json()) as Session[]);
   }, [tenantId]);
 
+  // Load the tenant's support plan to know which objectives are active.
+  const loadActive = useCallback(async () => {
+    try {
+      const r = await fetch(`/api/tenants/${tenantId}/forms`);
+      if (!r.ok) return;
+      const forms = await r.json();
+      const match = forms.find((f: { template_id?: string }) => f.template_id === "reliance-support-plan");
+      const plan: SupportPlan | undefined = match?.data;
+      if (!plan?.categories) { setActiveObjectives([]); return; }
+      const ids: string[] = [];
+      for (const cat of plan.categories) {
+        for (const obj of cat.objectives) if (obj.active) ids.push(obj.id);
+      }
+      setActiveObjectives(ids.map((id) => OBJECTIVE_BY_ID[id]).filter((x): x is ObjectiveMeta => Boolean(x)));
+    } catch { /* non-fatal: the form stays in freeform mode */ }
+  }, [tenantId]);
+
+  // Golden Thread prompt: last support session's objectives.
+  const loadLast = useCallback(async () => {
+    try {
+      const r = await fetch(`/api/tenants/${tenantId}/last-support-session`);
+      if (!r.ok) { setLastCovered(null); return; }
+      const d = await r.json();
+      if (!d) { setLastCovered(null); return; }
+      setLastCovered({ when: d.session_date ?? d.created_at, ids: (d.objectives_covered as string[]) ?? [] });
+    } catch { /* non-fatal */ }
+  }, [tenantId]);
+
   useEffect(() => {
     setDate(new Date().toISOString().slice(0, 10));
     void load();
-  }, [load]);
+    void loadActive();
+    void loadLast();
+  }, [load, loadActive, loadLast]);
 
   useEffect(() => {
     let alive = true;
@@ -128,10 +186,41 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
   async function save() {
     setSaving(true);
     setMsg(null);
+
+    // 114 — for a support_session with active objectives, we assemble the
+    // per-objective notes AND a rolled-up `notes` string (required by the
+    // schema's min(1) and nice for the "chronological history" card below).
+    // For a wellbeing_check or a support_session without a support plan yet,
+    // the single-box behaviour falls through unchanged.
+    const touchedPairs = Object.entries(areaNotes)
+      .map(([id, n]) => [id, n.trim()] as const)
+      .filter(([, n]) => n.length > 0);
+    const rolledUp = kind === "support_session" && touchedPairs.length > 0
+      ? touchedPairs.map(([id, n]) => {
+          const meta = OBJECTIVE_BY_ID[id];
+          return `## ${meta?.title ?? id}\n${n}`;
+        }).join("\n\n")
+      : notes.trim();
+
+    const body: Record<string, unknown> = {
+      tenant_id: tenantId,
+      session_type: type,
+      session_date: date,
+      notes: rolledUp || notes.trim() || "(no notes)",
+      kind,
+      mode,
+      attended,
+      duration_minutes: kind === "support_session" ? duration : 15,
+    };
+    if (kind === "wellbeing_check") body.everything_ok = everythingOk;
+    if (kind === "support_session" && touchedPairs.length > 0) {
+      body.area_notes = touchedPairs.map(([objective_id, n]) => ({ objective_id, notes: n }));
+    }
+
     const res = await fetch("/api/sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tenant_id: tenantId, session_type: type, session_date: date, notes }),
+      body: JSON.stringify(body),
     });
     setSaving(false);
     if (!res.ok) {
@@ -142,8 +231,8 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
     const created = await res.json().catch(() => null);
     const row = (Array.isArray(created) ? created[0] : created) as Session | null;
     setMsg("✓ Session saved — now both of you sign it off below");
-    setNotes(""); setInterim("");
-    await load();
+    setNotes(""); setInterim(""); setAreaNotes({});
+    await load(); await loadLast();
     if (row?.id) setSigning(row);
   }
 
@@ -180,16 +269,89 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
         <h3 style={{ color: "var(--navy)", fontSize: "14px", fontWeight: 700, marginBottom: "10px" }}>
           New session
         </h3>
+        {/* 114 — Kind picker: Support session (~1hr, per-area) vs Wellbeing check (~15min, light). */}
+        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+          <button type="button" onClick={() => setKind("support_session")}
+            style={{ padding: "8px 14px", borderRadius: 8, border: "1.5px solid #EDE8E1", background: kind === "support_session" ? "var(--navy)" : "#fff", color: kind === "support_session" ? "#fff" : "var(--navy)", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+            Support session <span style={{ opacity: 0.7, fontWeight: 400 }}>· ~1 hr</span>
+          </button>
+          <button type="button" onClick={() => setKind("wellbeing_check")}
+            style={{ padding: "8px 14px", borderRadius: 8, border: "1.5px solid #EDE8E1", background: kind === "wellbeing_check" ? "var(--navy)" : "#fff", color: kind === "wellbeing_check" ? "#fff" : "var(--navy)", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+            Wellbeing check <span style={{ opacity: 0.7, fontWeight: 400 }}>· ~15 min</span>
+          </button>
+        </div>
+        {/* 114 — Golden Thread: show the previous support session's objectives before the worker starts the new one. */}
+        {kind === "support_session" && lastCovered && lastCovered.ids.length > 0 && (
+          <div style={{ padding: "10px 12px", borderRadius: 10, background: "rgba(232,168,76,.1)", border: "1px solid rgba(232,168,76,.4)", marginBottom: 10, fontSize: 13, color: "#8A5A00" }}>
+            <strong>Last session ({formatShortDate(lastCovered.when)}) covered:</strong>{" "}
+            {lastCovered.ids.map((id) => OBJECTIVE_BY_ID[id]?.title ?? id).join(", ")}.
+            <br />Follow up on these before moving to new areas.
+          </div>
+        )}
         <div style={{ display: "flex", gap: "10px", marginBottom: "10px", flexWrap: "wrap" }}>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)}
+            style={{ minHeight: "44px", padding: "8px 11px", borderRadius: "8px", border: "1px solid #EDE8E1", fontFamily: "'Sora',sans-serif" }} />
+          <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}
+            style={{ minHeight: "44px", padding: "8px 11px", borderRadius: "8px", border: "1px solid #EDE8E1", fontFamily: "'Sora',sans-serif" }}
+            aria-label="Mode">
+            <option value="in_person">In person</option>
+            <option value="phone">Phone call</option>
+            <option value="text">Text / WhatsApp</option>
+            <option value="video">Video call</option>
+          </select>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+            <input type="checkbox" checked={attended} onChange={(e) => setAttended(e.target.checked)} />
+            Attended
+          </label>
+          {kind === "support_session" && (
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+              Minutes
+              <input type="number" value={duration} min={5} max={240} onChange={(e) => setDuration(Math.max(5, Math.min(240, Number(e.target.value) || 60)))}
+                style={{ width: 70, minHeight: 36, padding: "4px 8px", borderRadius: 6, border: "1px solid #EDE8E1" }} />
+            </label>
+          )}
+          {kind === "wellbeing_check" && (
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+              <input type="checkbox" checked={everythingOk} onChange={(e) => setEverythingOk(e.target.checked)} />
+              Everything OK
+            </label>
+          )}
+          {/* Legacy frequency — kept for back-compat with existing analytics / exports. */}
           <select value={type} onChange={(e) => setType(e.target.value as SessionType)}
-            style={{ minHeight: "44px", padding: "8px 11px", borderRadius: "8px", border: "1px solid #EDE8E1", fontFamily: "'Sora',sans-serif" }}>
+            style={{ minHeight: "44px", padding: "8px 11px", borderRadius: "8px", border: "1px solid #EDE8E1", fontFamily: "'Sora',sans-serif" }}
+            aria-label="Frequency">
             <option value="daily">Daily</option>
             <option value="weekly">Weekly</option>
             <option value="monthly">Monthly</option>
           </select>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)}
-            style={{ minHeight: "44px", padding: "8px 11px", borderRadius: "8px", border: "1px solid #EDE8E1", fontFamily: "'Sora',sans-serif" }} />
         </div>
+        {/* 114 — Per-active-objective note boxes (only when support_session + plan has active objectives). */}
+        {kind === "support_session" && activeObjectives.length > 0 && (
+          <div style={{ display: "grid", gap: 10, marginBottom: 10 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "#7A8499", letterSpacing: "0.04em" }}>
+              Areas from this tenant&apos;s support plan — leave blank what you didn&apos;t cover today.
+            </div>
+            {activeObjectives.map((obj) => (
+              <label key={obj.id} style={{ display: "block" }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: "var(--navy)", marginBottom: 4 }}>
+                  {obj.title} <span style={{ fontSize: 11, fontWeight: 400, color: "#9AA6BC" }}>· {obj.category}</span>
+                </div>
+                <textarea
+                  value={areaNotes[obj.id] ?? ""}
+                  onChange={(e) => setAreaNotes((p) => ({ ...p, [obj.id]: e.target.value }))}
+                  placeholder={`What happened today on "${obj.title}"? Follow-up from last time?`}
+                  style={{ width: "100%", minHeight: 70, padding: 10, borderRadius: 8, border: "1px solid #EDE8E1", fontFamily: "'Sora',sans-serif", fontSize: 13.5, boxSizing: "border-box", resize: "vertical" }}
+                />
+              </label>
+            ))}
+          </div>
+        )}
+        {/* When support_session + no active objectives, nudge the worker to fill the support plan first. */}
+        {kind === "support_session" && activeObjectives.length === 0 && (
+          <div style={{ padding: "10px 12px", borderRadius: 10, background: "#FFFBF4", border: "1px dashed #E8A84C", marginBottom: 10, fontSize: 13, color: "#8A5A00" }}>
+            This tenant doesn&apos;t have active support areas yet. Open the <strong>Support plan</strong> tab and tick which areas apply (Banking, GP, Mental health, etc.) — then the session form will show one note box per area.
+          </div>
+        )}
         <div style={{ position: "relative" }}>
           <textarea
             value={notes}
@@ -201,13 +363,21 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
         </div>
         <AiAssist purpose="session" value={notes} onChange={setNotes} />
         <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "10px" }}>
-          <button
-            onClick={save}
-            disabled={saving || !notes.trim()}
-            style={{ minHeight: "44px", padding: "0 20px", borderRadius: "8px", border: "none", background: "var(--navy)", color: "#fff", fontWeight: 600, fontSize: "13px", cursor: saving || !notes.trim() ? "not-allowed" : "pointer", fontFamily: "'Sora',sans-serif" }}
-          >
-            {saving ? "Saving…" : "Save Session"}
-          </button>
+          {(() => {
+            // 114 — accept either per-area notes (support_session) OR the
+            // freeform notes box (wellbeing + support fallback) as enough to save.
+            const hasAreaNotes = Object.values(areaNotes).some((n) => n.trim().length > 0);
+            const canSave = hasAreaNotes || notes.trim().length > 0;
+            return (
+              <button
+                onClick={save}
+                disabled={saving || !canSave}
+                style={{ minHeight: "44px", padding: "0 20px", borderRadius: "8px", border: "none", background: "var(--navy)", color: "#fff", fontWeight: 600, fontSize: "13px", cursor: saving || !canSave ? "not-allowed" : "pointer", fontFamily: "'Sora',sans-serif" }}
+              >
+                {saving ? "Saving…" : kind === "wellbeing_check" ? "Save check" : "Save session"}
+              </button>
+            );
+          })()}
           <button
             onClick={toggleVoice}
             title={voiceSupported ? "Voice to text" : "Voice not supported in this browser"}
