@@ -25,7 +25,6 @@ import { LedgerTab } from "../../../../components/tenant/LedgerTab";
 import { RelianceIntakeTab } from "../../../../components/tenant/RelianceIntakeTab";
 import { SupportPlanTab } from "../../../../components/tenant/SupportPlanTab";
 import { MaintenanceTab } from "../../../../components/tenant/MaintenanceTab";
-import { DocumentsTab } from "../../../../components/tenant/DocumentsTab";
 import { IdCheckTab } from "../../../../components/tenant/IdCheckTab";
 import { ReferencesPanel } from "../../../../components/tenant/ReferencesPanel";
 import { JourneyStrip } from "../../../../components/tenant/JourneyStrip";
@@ -70,7 +69,11 @@ const CORE_TABS: Array<{ key: string; label: string; group: TabGroup }> = [
   { key: "signup",           label: "Sign-up pack",             group: "papers" },
   { key: "reliance-intake",  label: "Reliance Intake",          group: "papers" },
   { key: "housing-benefit",  label: "Housing Benefit",          group: "papers" },
-  { key: "documents",        label: "Documents",                group: "papers" },
+  // 116 — "Documents" is no longer its own tab. Rume 2026-12-03: documents
+  // belong UNDER Sign-up pack (every file lands in a section, the Sign-up
+  // pack view already lists them). Kept as an alias further down so any
+  // bookmark to ?tab=documents still lands on something useful rather than a
+  // blank panel.
   // THEIR LIFE WITH US — the ongoing relationship.
   { key: "support-plan",     label: "Support Plan (Reliance)",  group: "life" },
   { key: "sessions",         label: "Sessions",                 group: "life" },
@@ -668,7 +671,10 @@ export default function TenantDetailPage() {
       {tab === "sessions" && <SessionsTab tenantId={id} tenantName={tenant?.full_name} />}
       {tab === "ledger" && <LedgerTab tenantId={id} />}
       {tab === "maintenance" && <MaintenanceTab tenantId={id} roomNumber={tenant?.room_number} />}
-      {tab === "documents" && <DocumentsTab tenantId={id} />}
+      {/* 116 — `?tab=documents` now aliases to the Sign-up pack (documents
+          nest under it; the tab is no longer in CORE_TABS). Existing links
+          and emails that point to ?tab=documents keep working. */}
+      {tab === "documents" && <SignupPackTab tenantId={id} onOpenTab={(t) => setTab(t)} />}
       {tab === "id-check" && <><IdCheckTab tenantId={id} /><ReferencesPanel tenantId={id} /></>}
       {tab === "notes" && <NotesTab tenantId={id} />}
       {tab === "messages" && <MessagesTab tenantId={id} tenantName={tenant?.full_name} />}

@@ -15,7 +15,11 @@ export const SIGNUP_SECTIONS: SignupSection[] = [
     { name: "File contents" },
     { name: "Support checklist" },
     { name: "Personal details form", form: "personal" },
-    { name: "Missing persons form", form: "missing" },
+    // 116 — `form: "missing"` pointed to a tab that doesn't exist, so the
+    // "Open form" button silently did nothing. Slot keeps camera + upload
+    // (the only working flows). If the handwritten form needs a digital
+    // equivalent later, build a real tab and re-add `form: "missing"`.
+    { name: "Missing persons form" },
     { name: "Excluded licence agreement", pdf: true, aliases: ["licence agreement", "tenancy agreement"] },
     { name: "New extended licence agreement", pdf: true, aliases: ["extended licence"] },
     { name: "Authorisation form", pdf: true, aliases: ["authorisation letter", "authorization"] },
@@ -26,8 +30,12 @@ export const SIGNUP_SECTIONS: SignupSection[] = [
     { name: "NIL income form", aliases: ["nil income"] },
   ] },
   { n: 2, title: "Assessment", slots: [
-    { name: "Referral initial assessment", form: "initial", aliases: ["initial assessment", "initial risk assessment"] },
-    { name: "Risk assessment", form: "risk" },
+    // 116 — same dead-link fix as Missing persons: `form: "initial"` and
+    // `form: "risk"` pointed at tabs that were never built. Camera + upload
+    // still work, which is Rume's "every slot either opens a form or lets
+    // you upload" minimum. Wire form keys back when real tabs exist.
+    { name: "Referral initial assessment", aliases: ["initial assessment", "initial risk assessment"] },
+    { name: "Risk assessment" },
   ] },
   { n: 3, title: "Section 3", slots: [] },
   { n: 4, title: "Section 4", slots: [] },
