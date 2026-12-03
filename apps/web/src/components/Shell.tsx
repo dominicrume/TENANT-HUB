@@ -67,6 +67,7 @@ export const STAFF_NAV: NavItem[] = [
   { href: "/paperwork",   label: "Paperwork",           icon: "paperwork" },
   { href: "/files",       label: "Files",               icon: "handovers" },
   { href: "/maintenance", label: "Repairs",             icon: "repairs" },
+  { href: "/new-laws",    label: "New laws",            icon: "audit" },
   { href: "/support",     label: "Support",             icon: "support" },
   { href: "/audit",       label: "What the system did", icon: "audit",     short: "Log" },
 ];
