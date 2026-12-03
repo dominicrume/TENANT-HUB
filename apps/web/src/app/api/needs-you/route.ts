@@ -28,7 +28,7 @@ export const GET = withRouteHandler({ resource: "tenants", action: "read" }, asy
 
   // Landlord-scope: tenants/tickets/charges all funnel through tenants or
   // their tenancy. Drafts/handovers don't carry a tenant yet — unchanged.
-  const scopeTenants = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 2 });
+  const scopeTenants = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 2, includeUnhoused: true });
   const scopeCharges = landlordScope(auth, "viaTenant", { col: "sc.tenant_id", paramIndex: 2 });
   const scopeTickets = landlordScope(auth, "viaTenant", { col: "tenant_id", paramIndex: 2 });
   try {

@@ -22,7 +22,7 @@ export async function GET() {
   const today = new Date().toISOString().slice(0, 10);
 
   // Landlord-scope: tenants + their service_charges, both via the tenants chain.
-  const scopeTenants = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 2 });
+  const scopeTenants = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 2, includeUnhoused: true });
   const scopeCharges = landlordScope(auth, "viaTenant", { col: "sc.tenant_id", paramIndex: 2 });
   try {
     const [tenantsR, chargesR] = await Promise.all([

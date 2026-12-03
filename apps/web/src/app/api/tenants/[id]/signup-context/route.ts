@@ -17,7 +17,7 @@ export const GET = withRouteHandler({ resource: "tenants", action: "read" }, asy
   if (!auth.actor.org_id) return NextResponse.json({ error: "No organisation on this account" }, { status: 400 });
   try {
     // Landlord-scope: a wrong-landlord URL poke must not reveal the tenant exists elsewhere.
-    const inScope = await isTenantInScope((sql, p) => db().query(sql, p), auth, params.id);
+    const inScope = await isTenantInScope((sql, p) => db().query(sql, p), auth, params.id, { includeUnhoused: true });
     if (!inScope) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
     const t = (await db().query(
       `SELECT id, title, full_name, dob, nino, nationality, mobile, email, address, postcode, room_number, moved_in, benefit_type, benefit_frequency, benefit_amount,

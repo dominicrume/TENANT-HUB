@@ -53,7 +53,7 @@ export async function GET(_req: Request, { params }: Params) {
     const tenantCheck = await db().query("SELECT id FROM tenants WHERE id = $1 AND org_id = $2", [params.id, auth.actor.org_id]);
     if (!tenantCheck.rows[0]) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
     // Landlord-scope: 404 so a wrong-landlord URL poke reveals nothing.
-    const inScope = await isTenantInScope((sql, p) => db().query(sql, p), auth, params.id);
+    const inScope = await isTenantInScope((sql, p) => db().query(sql, p), auth, params.id, { includeUnhoused: true });
     if (!inScope) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
 
     const goalsR = await db().query<GoalRow>(
@@ -117,7 +117,7 @@ export async function POST(req: Request, { params }: Params) {
     const tenantCheck = await db().query("SELECT id FROM tenants WHERE id = $1 AND org_id = $2", [params.id, auth.actor.org_id]);
     if (!tenantCheck.rows[0]) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
     // Landlord-scope write guard: 404 (not 403) so a wrong-landlord URL poke reveals nothing.
-    const inScope = await isTenantInScope((sql, p) => db().query(sql, p), auth, params.id);
+    const inScope = await isTenantInScope((sql, p) => db().query(sql, p), auth, params.id, { includeUnhoused: true });
     if (!inScope) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
 
     const { data: goal } = await writeWithAudit({

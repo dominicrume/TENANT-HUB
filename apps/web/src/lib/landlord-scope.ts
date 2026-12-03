@@ -70,7 +70,7 @@ export function canBypassLandlordScope(_auth: { actor: Actor }): boolean {
 export function landlordScope(
   auth: { actor: Actor },
   mode: LandlordScopeMode,
-  opts: { col?: string; paramIndex: number },
+  opts: { col?: string; paramIndex: number; includeUnhoused?: boolean },
 ): LandlordScopeResult {
   const id = activeLandlordId(auth);
   if (!id) return { sql: "", params: [] };
@@ -94,16 +94,36 @@ export function landlordScope(
         params: [id],
       };
     case "viaTenant":
-    case "tenantsTable":
-      return {
-        sql: ` AND ${col} IN (
+    case "tenantsTable": {
+      // 118 — a tenant with no active tenancy (just arrived, between rooms,
+      // recently un-archived) was invisible under any landlord scope because
+      // the chain tenancies→units→properties.landlord_id excluded them.
+      // `includeUnhoused: true` is the opt-in that puts them back on READ
+      // routes (list, detail, journey, forms, etc.). Write routes should
+      // leave it off — charging rent against an unhoused tenant is
+      // nonsense, so the strict guard still stands there.
+      const base = ` AND ${col} IN (
           SELECT DISTINCT ten.tenant_id FROM tenancies ten
           JOIN units u ON u.id = ten.unit_id
           JOIN properties pr ON pr.id = u.property_id
           WHERE pr.landlord_id = ${p}
-        )`,
-        params: [id],
-      };
+        )`;
+      if (opts.includeUnhoused) {
+        return {
+          sql: ` AND (
+            ${col} IN (
+              SELECT DISTINCT ten.tenant_id FROM tenancies ten
+              JOIN units u ON u.id = ten.unit_id
+              JOIN properties pr ON pr.id = u.property_id
+              WHERE pr.landlord_id = ${p}
+            )
+            OR ${col} NOT IN (SELECT tenant_id FROM tenancies WHERE status = 'active')
+          )`,
+          params: [id],
+        };
+      }
+      return { sql: base, params: [id] };
+    }
     case "viaTenancy":
       return {
         sql: ` AND ${col} IN (
@@ -174,9 +194,34 @@ export async function isTenantInScope(
   queryFn: (sql: string, params: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }>,
   auth: { actor: Actor },
   tenantId: string,
+  opts: { includeUnhoused?: boolean } = {},
 ): Promise<boolean> {
   const active = activeLandlordId(auth);
   if (!active) return true;
+  // 118 — includeUnhoused: on READ routes (/journey, /forms, /goals, …) a
+  // tenant with no active tenancy (just arrived, between rooms, un-archived)
+  // should still be reachable. Writes stay strict (default false).
+  if (opts.includeUnhoused) {
+    const r = await queryFn(
+      `SELECT 1 FROM tenants t
+        WHERE t.id = $1
+          AND (
+            EXISTS (
+              SELECT 1 FROM tenancies ten
+                JOIN units u ON u.id = ten.unit_id
+                JOIN properties pr ON pr.id = u.property_id
+               WHERE ten.tenant_id = t.id AND pr.landlord_id = $2
+            )
+            OR NOT EXISTS (
+              SELECT 1 FROM tenancies ten2
+               WHERE ten2.tenant_id = t.id AND ten2.status = 'active'
+            )
+          )
+        LIMIT 1`,
+      [tenantId, active],
+    );
+    return r.rows.length > 0;
+  }
   const r = await queryFn(
     `SELECT 1 FROM tenancies ten
      JOIN units u ON u.id = ten.unit_id

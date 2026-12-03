@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
  */
 export const GET = withRouteHandler({ resource: "sessions", action: "read" }, async (_req, { params }, auth) => {
   if (!auth.actor.org_id) return NextResponse.json(null);
-  const scope = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 3 });
+  const scope = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 3, includeUnhoused: true });
   const tenantR = await db().query<{ id: string }>(
     `SELECT id FROM tenants WHERE id = $1 AND org_id = $2${scope.sql}`,
     [params.id, auth.actor.org_id, ...scope.params],

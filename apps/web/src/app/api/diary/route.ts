@@ -38,7 +38,7 @@ export const GET = withRouteHandler({ resource: "tenants", action: "read" }, asy
   const scopeCommit = landlordScope(auth, "viaTenant", { col: "c.tenant_id", paramIndex: 4 });
   const scopeRepairs = landlordScope(auth, "viaTenant", { col: "m.tenant_id", paramIndex: 4 });
   const scopeCerts = landlordScope(auth, "viaProperty", { col: "c.property_id", paramIndex: 4 });
-  const scopeMoveIns = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 4 });
+  const scopeMoveIns = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 4, includeUnhoused: true });
   const scopeRent = landlordScope(auth, "viaTenant", { col: "sc.tenant_id", paramIndex: 4 });
   const scopeTenancies = landlordScope(auth, "viaUnit", { col: "ty.unit_id", paramIndex: 2 });
   try {

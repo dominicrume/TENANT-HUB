@@ -41,7 +41,11 @@ export async function GET(req: Request) {
     // When the user has switched to a landlord, only tenants whose active
     // tenancy sits in a unit of that landlord's properties come back. Chain:
     // tenants.id → tenancies.tenant_id → units.id → properties.landlord_id.
-    const scope = landlordScope(auth, "tenantsTable", { col: "t.id", paramIndex: 2 });
+    // 118 — includeUnhoused so a landlord-scoped list still shows tenants
+    // in the org who aren't currently housed (just arrived, between rooms,
+    // un-archived). Without this they vanish from every list under any
+    // landlord scope. See lib/landlord-scope.ts.
+    const scope = landlordScope(auth, "tenantsTable", { col: "t.id", paramIndex: 2, includeUnhoused: true });
     const r = await db().query(
       `SELECT t.* FROM tenants t
        WHERE t.org_id = $1 AND t.is_active = true AND t.is_archived = false

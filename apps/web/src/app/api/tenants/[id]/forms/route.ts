@@ -45,7 +45,7 @@ export async function GET(_req: Request, { params }: Params) {
     const tenantCheck = await db().query("SELECT id FROM tenants WHERE id = $1 AND org_id = $2", [params.id, auth.actor.org_id]);
     if (!tenantCheck.rows[0]) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
     // Landlord-scope: if a landlord is active, this tenant must be in its portfolio.
-    const inScope = await isTenantInScope((sql, p) => db().query(sql, p), auth, params.id);
+    const inScope = await isTenantInScope((sql, p) => db().query(sql, p), auth, params.id, { includeUnhoused: true });
     if (!inScope) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
 
     const r = await db().query<TenantFormRow>(
@@ -94,7 +94,7 @@ export async function POST(req: Request, { params }: Params) {
     const tenantCheck = await db().query("SELECT id FROM tenants WHERE id = $1 AND org_id = $2", [params.id, auth.actor.org_id]);
     if (!tenantCheck.rows[0]) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
     // Landlord-scope write guard: 404 (not 403) so a wrong-landlord URL poke reveals nothing.
-    const inScope = await isTenantInScope((sql, p) => db().query(sql, p), auth, params.id);
+    const inScope = await isTenantInScope((sql, p) => db().query(sql, p), auth, params.id, { includeUnhoused: true });
     if (!inScope) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
 
     // template_id arrives as a key ("reliance-support-plan") or a UUID. A key resolves to this

@@ -27,7 +27,7 @@ export async function GET(_req: Request, { params }: Params) {
     // Landlord-scope: when the session is scoped to a landlord, only a tenant whose
     // active tenancy sits in that landlord's portfolio is reachable by URL. 404
     // (not 403) so a wrong-landlord URL poke tells the viewer nothing.
-    const scope = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 3 });
+    const scope = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 3, includeUnhoused: true });
     const r = await db().query(`SELECT * FROM tenants WHERE id = $1 AND org_id = $2${scope.sql}`, [params.id, auth.actor.org_id, ...scope.params]);
     const data = r.rows[0];
     if (!data) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
@@ -61,7 +61,7 @@ export async function PATCH(req: Request, { params }: Params) {
     // Confirm the tenant belongs to this organisation before anything else,
     // and fetch current NOK fields to detect changes below — replacing what
     // Supabase RLS (org_tenants_read) used to scope implicitly.
-    const scope = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 3 });
+    const scope = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 3, includeUnhoused: true });
     const currentR = await db().query<{ nok_name: string | null; nok_phone: string | null }>(
       `SELECT nok_name, nok_phone FROM tenants WHERE id = $1 AND org_id = $2${scope.sql}`,
       [params.id, auth.actor.org_id, ...scope.params],
@@ -164,7 +164,7 @@ export async function DELETE(_req: Request, { params }: Params) {
   if (!auth.actor.org_id) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
 
   try {
-    const scope = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 3 });
+    const scope = landlordScope(auth, "tenantsTable", { col: "id", paramIndex: 3, includeUnhoused: true });
     const existing = await db().query(`SELECT id FROM tenants WHERE id = $1 AND org_id = $2${scope.sql}`, [params.id, auth.actor.org_id, ...scope.params]);
     if (!existing.rows[0]) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
 
