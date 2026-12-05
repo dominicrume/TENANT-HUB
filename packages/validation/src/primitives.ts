@@ -18,16 +18,50 @@ export const PhoneSchema = z
   .regex(/^\+?[\d\s().-]{7,20}$/, "Invalid phone number. Please enter a valid number (e.g. +44 7700 900000).");
 export const UkPhoneSchema = PhoneSchema;
 
+/**
+ * UkDateSchema — normalises a UK-style date to YYYY-MM-DD.
+ *
+ * 121 — the earlier preprocess passed slash-separated dates straight to
+ * `new Date()`, which interprets "02/10/1990" as **February 10** (US order).
+ * UK staff mean **10 October**; they'd see a silently-wrong DOB. The order
+ * here is: already YYYY-MM-DD → keep; DD/MM/YYYY or DD-MM-YYYY explicit
+ * UK-order parse; "DD MMM YYYY" (e.g. "10 Oct 1990") → via Date; last
+ * resort any other Date-parseable string, with month and day re-assembled
+ * in UK order so there's no silent flip.
+ */
 export const UkDateSchema = z.preprocess((v) => {
   if (typeof v !== "string") return v;
-  const parsed = new Date(v.replace(/(st|nd|rd|th)/gi, ""));
-  if (!isNaN(parsed.getTime())) {
-    const y = parsed.getFullYear();
-    const m = String(parsed.getMonth() + 1).padStart(2, '0');
-    const d = String(parsed.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
+  const s = v.trim().replace(/(st|nd|rd|th)/gi, "");
+  // Already canonical.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  // UK slash/dash: DD/MM/YYYY or DD-MM-YYYY. Interpret as UK order.
+  const uk = s.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2}|\d{4})$/);
+  if (uk) {
+    const day = parseInt(uk[1]!, 10);
+    const month = parseInt(uk[2]!, 10);
+    let year = parseInt(uk[3]!, 10);
+    if (year < 100) year += year > 50 ? 1900 : 2000; // "90" → 1990, "10" → 2010
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year.toString().padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
   }
-  return v;
+  // "10 Oct 1990", "10 October 1990" etc. — let the JS parser handle; month
+  // comes from a word so there's no US-vs-UK ambiguity.
+  if (/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(s)) {
+    const parsed = new Date(s);
+    if (!isNaN(parsed.getTime())) {
+      const y = parsed.getFullYear();
+      const m = String(parsed.getMonth() + 1).padStart(2, '0');
+      const d = String(parsed.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+  }
+  // Other shapes (ISO datetime with time, etc.) — strip to date-only if ISO.
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})T/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  // Fail closed rather than silently flipping day/month. Z's regex below
+  // will reject this, which the form surfaces as a validation error.
+  return s;
 }, z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD format (e.g. 1990-01-31)."));
 
 /**
