@@ -9,6 +9,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   TITLES,
@@ -353,6 +354,26 @@ export default function TenantDetailPage() {
         </div>
       </div>
 
+      {/* 119 — "Not housed yet" CTA. When the tenant has no active tenancy,
+          the Journey strip reads station 4 as red with no obvious next step.
+          Surface the placement path before the journey so staff don't have to
+          dig into Properties → the property → Add tenancy. */}
+      {tenant && (tenant as { _housing?: { is_housed: boolean } })._housing?.is_housed === false && (
+        <div style={{
+          marginBottom: "12px", padding: "12px 16px", borderRadius: "10px",
+          background: "rgba(232,168,76,0.12)", border: "1px solid rgba(232,168,76,0.4)",
+          display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap",
+        }}>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <strong style={{ color: "#8A5A00", fontSize: 14 }}>Not housed yet.</strong>
+            <span style={{ color: "#8A5A00", fontSize: 13 }}> This tenant exists in the system but isn&apos;t placed in a room. Place them from a property page.</span>
+          </div>
+          <Link href="/properties" style={{
+            padding: "8px 14px", borderRadius: 8, background: "var(--amber)",
+            color: "var(--navy)", textDecoration: "none", fontWeight: 700, fontSize: 13,
+          }}>Browse properties →</Link>
+        </div>
+      )}
       {id && <JourneyStrip tenantId={id} />}
 
       {id && <BeforeYourNextContact tenantId={id} />}

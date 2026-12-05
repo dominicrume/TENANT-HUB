@@ -31,7 +31,22 @@ export async function GET(_req: Request, { params }: Params) {
     const r = await db().query(`SELECT * FROM tenants WHERE id = $1 AND org_id = $2${scope.sql}`, [params.id, auth.actor.org_id, ...scope.params]);
     const data = r.rows[0];
     if (!data) return NextResponse.json({ error: "Tenant not found or access denied" }, { status: 404 });
-    return NextResponse.json(data);
+    // 119 — surface housing status so the tenant page can render a "Not housed
+    // yet — place them in a room" CTA when needed. One extra read; the UI
+    // doesn't need the full tenancy, just "are they housed / where".
+    const housed = await db().query<{ unit_ref: string; property_name: string; property_id: string }>(
+      `SELECT u.reference AS unit_ref, p.name AS property_name, p.id AS property_id
+         FROM tenancies ty
+         JOIN units u ON u.id = ty.unit_id
+         JOIN properties p ON p.id = u.property_id
+        WHERE ty.tenant_id = $1 AND ty.status = 'active'
+        LIMIT 1`,
+      [params.id],
+    );
+    const housing = housed.rows[0]
+      ? { is_housed: true, unit_reference: housed.rows[0].unit_ref, property_name: housed.rows[0].property_name, property_id: housed.rows[0].property_id }
+      : { is_housed: false };
+    return NextResponse.json({ ...data, _housing: housing });
   } catch (err) {
     console.error("[tenants/[id]:GET]", err);
     return NextResponse.json({ error: toSafeErrorMessage(err) }, { status: 500 });

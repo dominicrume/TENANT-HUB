@@ -81,9 +81,12 @@ export default function TodayPage() {
         </div>
         <div className="org-connector" aria-hidden="true" />
         <div className="org-arms">
-          <Link href="/landlords" className="org-arm">
+          {/* 119 — was "add the first — + Add landlord above" but there is no
+              such button on the dashboard; the link lives on /properties. Tap
+              the arm itself (empty state) to deep-link into the add flow. */}
+          <Link href={landlords.length === 0 ? "/properties?addLandlord=1" : "/landlords"} className="org-arm">
             <div className="arm-hd"><h4>Landlords</h4><span className="n">{landlords.length}</span></div>
-            <p>{landlords.length === 0 ? "add the first — + Add landlord above" : landlords.slice(0, 3).map((l) => l.name).join(" · ") + (landlords.length > 3 ? ` · +${landlords.length - 3}` : "")}</p>
+            <p>{landlords.length === 0 ? "tap to add the first landlord" : landlords.slice(0, 3).map((l) => l.name).join(" · ") + (landlords.length > 3 ? ` · +${landlords.length - 3}` : "")}</p>
           </Link>
           <Link href="/settings#users" className="org-arm">
             <div className="arm-hd"><h4>Staff</h4><span className="n">{staff.management + staff.support + staff.maintenance}</span></div>

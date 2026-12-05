@@ -29,6 +29,11 @@ export default function CompletePage() {
   const { draftId } = useParams<{ draftId: string }>();
   const [tenantId, setTenantId] = useState<string | null>(null);
   const [hash, setHash] = useState<string | null>(null);
+  // 119 — the Staff Entry Stamp used to say "● Pending" forever. Poll the
+  // tenant's latest audit row and flip to "● Confirmed" once the async
+  // worker has stamped it on-chain. H6 architecture unchanged; just visible now.
+  const [stampStatus, setStampStatus] = useState<"pending" | "confirmed">("pending");
+  const [stampHash, setStampHash] = useState<string | null>(null);
   const [error, setError] = useState<CommitError | null>(null);
   const committed = useRef(false);
 
@@ -55,6 +60,35 @@ export default function CompletePage() {
       })
       .catch((e) => setError({ message: e instanceof Error ? e.message : "Commit failed" }));
   }, [draftId]);
+
+  // 119 — poll the created tenant's audit row every 3s until the async worker
+  // has stamped a blockchain_hash. Stops after 2 minutes to avoid forever-pending
+  // on a stuck worker. Reads /api/audit-logs — same shape the tenant page uses.
+  useEffect(() => {
+    if (!tenantId || stampStatus === "confirmed") return;
+    let cancelled = false;
+    let tries = 0;
+    const MAX_TRIES = 40; // 40 × 3s = 2 minutes
+    const poll = async () => {
+      if (cancelled || tries >= MAX_TRIES) return;
+      tries++;
+      try {
+        const r = await fetch(`/api/audit-logs?tenant=${tenantId}&action=CREATE&limit=1`, { cache: "no-store" });
+        if (r.ok) {
+          const rows = await r.json();
+          const bh = Array.isArray(rows) && rows[0]?.blockchain_hash;
+          if (bh && !cancelled) {
+            setStampHash(bh);
+            setStampStatus("confirmed");
+            return;
+          }
+        }
+      } catch { /* retry */ }
+      if (!cancelled) setTimeout(poll, 3000);
+    };
+    void poll();
+    return () => { cancelled = true; };
+  }, [tenantId, stampStatus]);
 
   if (error) {
     // Room occupied race (104 translates Postgres 23505 to this code). The
@@ -122,8 +156,10 @@ export default function CompletePage() {
       <div style={{ display: "flex", flexDirection: "column", gap: "10px", margin: "20px auto", maxWidth: "440px", textAlign: "left" }}>
         <div style={stampCard}>
           <div>⛓ Staff Entry Stamp</div>
-          <div>Hash: {truncateHash(hash, 16)}</div>
-          <div>Status: <span style={{ color: "#E8A84C" }}>● Pending</span> → Done when the worker drains the queue</div>
+          <div>Hash: {truncateHash(stampHash ?? hash, 16)}</div>
+          {stampStatus === "confirmed"
+            ? <div>Status: <span style={{ color: "#1E7F4F" }}>● Confirmed</span> — stamped on-chain</div>
+            : <div>Status: <span style={{ color: "#E8A84C" }}>● Pending</span> — waiting for the async worker (checking every 3s)</div>}
         </div>
         <div style={stampCard}>
           <div>⛓ Tenant Signature Stamp</div>
