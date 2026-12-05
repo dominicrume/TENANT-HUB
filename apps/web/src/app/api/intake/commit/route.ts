@@ -181,6 +181,16 @@ export async function POST(req: Request) {
     {
       const t = tenant as Record<string, unknown>;
       await linkTenantToLead({ orgId: auth.actor.org_id, tenantId: String(t["id"]), leadId: state.lead_id ?? null, fullName: String(t["full_name"] ?? ""), phone: (t["mobile"] as string | null) ?? null, email: (t["email"] as string | null) ?? null, referralSource: (t["referral_source"] as string | null) ?? null, actor: auth.actor });
+      // 120 — close any still-open viewing diary chip for this lead so the
+      // diary doesn't carry a ghost red entry after intake commits. Same
+      // thing the convert handler now does; this is for the path where the
+      // draft was carried end-to-end without going back through convert.
+      if (state.lead_id) {
+        await db().query(
+          "UPDATE diary_entries SET done_at = COALESCE(done_at, NOW()) WHERE lead_id = $1 AND kind = 'viewing' AND done_at IS NULL",
+          [state.lead_id],
+        );
+      }
     }
     emit(auth.actor.org_id, "tenant.created", { ...(tenant as Record<string, unknown>), linked_unit: linkedUnit });
     return NextResponse.json({ tenant, linked_unit: linkedUnit }, { status: 201 });

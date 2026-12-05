@@ -123,6 +123,20 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
     void loadLast();
   }, [load, loadActive, loadLast]);
 
+  // 120 — re-fetch active objectives whenever the SupportPlanTab emits
+  // a save event. Without this, ticking a new objective and switching to
+  // Sessions in the same tenant page showed the stale per-area box set
+  // until the user manually reloaded the page.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ tenantId?: string }>).detail;
+      if (!detail || detail.tenantId === tenantId) void loadActive();
+    };
+    window.addEventListener("support-plan:saved", handler);
+    return () => window.removeEventListener("support-plan:saved", handler);
+  }, [tenantId, loadActive]);
+
   useEffect(() => {
     let alive = true;
     fetch(`/api/ai/questions?tenantId=${tenantId}`)

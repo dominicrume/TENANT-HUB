@@ -78,6 +78,13 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
       return;
     }
     setSaveMsg(`✓ Saved at ${new Date().toLocaleTimeString("en-GB")}`);
+    // 120 — broadcast so SessionsTab (and any other panel reading the plan)
+    // re-fetches the active objectives without a full page reload. Without
+    // this, ticking a new objective and bouncing to Sessions showed the
+    // stale per-area box set until the user manually refreshed.
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("support-plan:saved", { detail: { tenantId } }));
+    }
   }
 
   function updateObjective(catIdx: number, objIdx: number, updater: (obj: SupportPlanObjective) => SupportPlanObjective) {

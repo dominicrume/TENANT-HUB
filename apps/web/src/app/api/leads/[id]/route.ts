@@ -44,6 +44,15 @@ export const PATCH = withRouteHandler({ resource: "tenants", action: "update" },
       if (lead.stage === "received" || lead.stage === "referenced" || lead.stage === "viewing") {
         await writeWithAudit({ table: "leads", record: { id: lead.id, stage: "offer" } as Record<string, unknown>, action: "UPDATE", org_id: auth.actor.org_id, ...auth.actor });
       }
+      // 120 — close the booked viewing diary entry when the lead converts.
+      // Previously the viewing chip stayed red in the diary forever, even
+      // though the lead had moved past "viewing" to intake. Marks done_at
+      // so the diary's read-side sees it closed; a separate cancelled
+      // status isn't right — the viewing DID happen.
+      await db().query(
+        "UPDATE diary_entries SET done_at = COALESCE(done_at, NOW()) WHERE lead_id = $1 AND kind = 'viewing' AND done_at IS NULL",
+        [lead.id],
+      );
       return NextResponse.json({ draftId: (data as Record<string, unknown>)["id"] });
     }
 
