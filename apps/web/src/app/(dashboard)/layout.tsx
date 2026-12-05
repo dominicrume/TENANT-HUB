@@ -17,6 +17,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "../../contexts/AuthContext";
 import { Shell, STAFF_NAV, type Workspace } from "../../components/Shell";
+import { ToastContainer } from "../../components/ToastContainer";
 import { useNeedsYou } from "../../hooks/useNeedsYou";
 import { useHealth } from "../../hooks/useHealth";
 
@@ -105,6 +106,10 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       onSignOut={() => void signOut()}
     >
       {children}
+      {/* 122 — global toast bus listener. Mounted here so every (dashboard)
+          page gets toasts without plumbing a React context. Call via
+          `import { toast } from "@/lib/toast"` anywhere. */}
+      <ToastContainer />
     </Shell>
   );
 }

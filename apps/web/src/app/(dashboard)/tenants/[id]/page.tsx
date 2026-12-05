@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { toast } from "../../../../lib/toast";
 import {
   TITLES,
   BENEFIT_TYPES,
@@ -340,12 +341,20 @@ export default function TenantDetailPage() {
           >
             Mark as Ready to Move-In
           </button>
-          <button 
+          <button
             onClick={async () => {
-              if (window.confirm(tenant?.is_archived ? "Unarchive this tenant?" : "Archive this tenant? They will be marked as Gray.")) {
-                await fetch(`/api/tenants/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ is_archived: !tenant?.is_archived }) });
-                void load();
+              const toArchive = !tenant?.is_archived;
+              if (!window.confirm(toArchive ? "Archive this tenant? They will be marked as Gray." : "Unarchive this tenant?")) return;
+              // 122 — was fire-and-forget. Now surfaces success/failure via the
+              // toast bus, same shape every other mutation will use.
+              const res = await fetch(`/api/tenants/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ is_archived: toArchive }) });
+              if (!res.ok) {
+                const b = await res.json().catch(() => null);
+                toast.err(b?.error ?? `Could not ${toArchive ? "archive" : "unarchive"} tenant`);
+                return;
               }
+              toast.ok(toArchive ? "Tenant archived" : "Tenant unarchived");
+              void load();
             }}
             style={{ padding: "10px", background: tenant?.is_archived ? "#e5e7eb" : "#f3f4f6", color: "#374151", borderRadius: "8px", border: "1px solid #d1d5db", fontWeight: 600, fontSize: "12px", cursor: "pointer" }}
           >
