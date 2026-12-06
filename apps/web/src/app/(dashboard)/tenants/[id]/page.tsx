@@ -383,6 +383,10 @@ export default function TenantDetailPage() {
           }}>Browse properties →</Link>
         </div>
       )}
+      {/* 123 — ambient cadence chips. Quarterly review due / wellbeing check
+          due; both silently invisible in the UI until this commit. Fetched
+          separately so the page doesn't block on them. */}
+      {id && <CadenceChips tenantId={id} onOpenSessions={(kind) => router.replace(`/tenants/${id}?tab=sessions${kind ? `&kind=${kind}` : ""}`)} />}
       {id && <JourneyStrip tenantId={id} />}
 
       {id && <BeforeYourNextContact tenantId={id} />}
@@ -695,6 +699,73 @@ export default function TenantDetailPage() {
       </div>
 
       {tenant && <FormsPanel tenant={tenant} />}
+    </div>
+  );
+}
+
+/**
+ * 123 — CadenceChips: quarterly review due + wellbeing-check-due surfaces.
+ * Reads /api/tenants/[id]/cadence-status. Renders nothing when neither
+ * signal fires (healthy tenant, no chips, no noise).
+ */
+interface CadenceStatus {
+  review:    { date: string | null; days_until: number | null; overdue: boolean; due_soon: boolean };
+  wellbeing: { last_date: string | null; days_since: number | null; due: boolean; overdue: boolean };
+}
+function CadenceChips({ tenantId, onOpenSessions }: { tenantId: string; onOpenSessions: (kind?: "support_session" | "wellbeing_check") => void }) {
+  const [cs, setCs] = useState<CadenceStatus | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const r = await fetch(`/api/tenants/${tenantId}/cadence-status`, { cache: "no-store" });
+        if (!r.ok) return;
+        const d = await r.json();
+        if (alive && d) setCs(d);
+      } catch { /* non-fatal */ }
+    })();
+    return () => { alive = false; };
+  }, [tenantId]);
+
+  if (!cs) return null;
+  const showReview = cs.review.overdue || cs.review.due_soon;
+  const showWellbeing = cs.wellbeing.due;
+  if (!showReview && !showWellbeing) return null;
+
+  return (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+      {showReview && (
+        <button
+          type="button"
+          onClick={() => onOpenSessions()}
+          style={{
+            padding: "6px 12px", borderRadius: 999, fontSize: 12.5, fontWeight: 700, cursor: "pointer",
+            background: cs.review.overdue ? "#FDECEC" : "rgba(232,168,76,0.18)",
+            color: cs.review.overdue ? "#B23434" : "#8A5A00",
+            border: `1px solid ${cs.review.overdue ? "#F4B4B4" : "rgba(232,168,76,0.5)"}`,
+          }}
+        >
+          {cs.review.overdue
+            ? `⚠ Quarterly review overdue by ${Math.abs(cs.review.days_until!)} day${Math.abs(cs.review.days_until!) === 1 ? "" : "s"}`
+            : `⏳ Quarterly review due in ${cs.review.days_until} day${cs.review.days_until === 1 ? "" : "s"}`}
+        </button>
+      )}
+      {showWellbeing && (
+        <button
+          type="button"
+          onClick={() => onOpenSessions("wellbeing_check")}
+          style={{
+            padding: "6px 12px", borderRadius: 999, fontSize: 12.5, fontWeight: 700, cursor: "pointer",
+            background: cs.wellbeing.overdue ? "#FDECEC" : "rgba(232,168,76,0.18)",
+            color: cs.wellbeing.overdue ? "#B23434" : "#8A5A00",
+            border: `1px solid ${cs.wellbeing.overdue ? "#F4B4B4" : "rgba(232,168,76,0.5)"}`,
+          }}
+        >
+          {cs.wellbeing.last_date
+            ? `${cs.wellbeing.overdue ? "⚠" : "⏳"} Wellbeing check due — ${cs.wellbeing.days_since} days since last`
+            : "⏳ Wellbeing check due — none on file"}
+        </button>
+      )}
     </div>
   );
 }
