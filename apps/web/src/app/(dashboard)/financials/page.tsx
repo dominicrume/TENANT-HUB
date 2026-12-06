@@ -23,6 +23,13 @@ interface Fin {
     allTimeCharged: number; allTimePaid: number;
     prevMonthCharged: number; prevMonthPaid: number;
     collectionRatePct: number | null;
+    // 124 — honest rent view, added alongside the old service-charges-based numbers.
+    rent?: {
+      dueMonth: number;
+      paidMonth: number;
+      collectionRatePct: number | null;
+      note: string;
+    };
   };
   agedReceivables: Record<"0-30" | "31-60" | "61-90" | "90+", { amount: number; count: number }>;
   trend: Array<{ month: string; charged: number; paid: number }>;
@@ -105,11 +112,19 @@ export default function FinancialsPage() {
         </section>
       )}
 
+      {/* 124 — Rent roll band. The honest numbers go first (rent expected vs
+          rent collected), computed live from active tenancies and rent_payments.
+          The second band keeps the old service-charges numbers for continuity
+          but labels them as "support fees" so nobody mistakes them for rent. */}
       <div className="stats" style={{ marginTop: 0, marginBottom: 14 }}>
-        <KPI k="Rent roll" v={formatMoney(t.rentRollMonthly)} m={`a month, from ${t.activeTenancies} active tenanc${t.activeTenancies === 1 ? "y" : "ies"}`} />
-        <KPI k={`Charged in ${monthName.split(" ")[0]}`} v={formatMoney(t.monthCharged)} m={"service charges due this month"} delta={pct(t.monthCharged, t.prevMonthCharged)} />
-        <KPI k={`Collected in ${monthName.split(" ")[0]}`} v={formatMoney(t.monthPaid)} tone="live" m={t.collectionRatePct === null ? "nothing charged yet" : `${t.collectionRatePct}% of what was charged`} delta={pct(t.monthPaid, t.prevMonthPaid)} />
+        <KPI k="Rent expected" v={formatMoney(t.rent?.dueMonth ?? t.rentRollMonthly)} m={`a month, from ${t.activeTenancies} active tenanc${t.activeTenancies === 1 ? "y" : "ies"}`} />
+        <KPI k={`Rent collected in ${monthName.split(" ")[0]}`} v={formatMoney(t.rent?.paidMonth ?? 0)} tone="live" m={t.rent?.collectionRatePct === null || t.rent?.collectionRatePct === undefined ? "no rent due this month" : `${t.rent.collectionRatePct}% of expected · excl. manual credits`} />
         <Link href="/ledger" className="stat"><div className="k">Owed</div><div className={`v${t.owed > 0 ? " money" : ""}`}>{formatMoney(t.owed)}</div><div className="m">{t.inArrears === 0 ? "nobody is behind" : `${t.inArrears} tenant${t.inArrears === 1 ? "" : "s"} behind`}</div></Link>
+      </div>
+
+      <div className="stats" style={{ marginTop: 0, marginBottom: 14, opacity: 0.85 }}>
+        <KPI k={`Support fees charged in ${monthName.split(" ")[0]}`} v={formatMoney(t.monthCharged)} m={"from service_charges — the £15 weekly support fee, not rent"} delta={pct(t.monthCharged, t.prevMonthCharged)} />
+        <KPI k={`Support fees collected in ${monthName.split(" ")[0]}`} v={formatMoney(t.monthPaid)} m={t.collectionRatePct === null ? "nothing charged yet" : `${t.collectionRatePct}% of what was charged`} delta={pct(t.monthPaid, t.prevMonthPaid)} />
       </div>
 
       {/* Aged receivables — the view an accountant opens the page expecting. */}

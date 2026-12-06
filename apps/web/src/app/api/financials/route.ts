@@ -115,11 +115,38 @@ export const GET = withRouteHandler({ resource: "rent", action: "read" }, async 
     const prev = { charged: Number(prevMonth.rows[0]?.charged ?? 0), paid: Number(prevMonth.rows[0]?.paid ?? 0) };
     const monthCharged = Number(month.rows[0]?.charged ?? 0); const monthPaid = Number(month.rows[0]?.paid ?? 0);
 
+    // 124 / financials-honest — Phase A. The existing monthCharged number
+    // is actually "£15 weekly support fees charged this month" (service_charges
+    // was never rent — the audit agent on 2026-12-03 called this out clearly).
+    // Here we compute the HONEST rent view: expected monthly rent from live
+    // active tenancies, collected rent from rent_payments excluding
+    // Adjustment (credit) rows (which previously inflated collected totals
+    // with no matching charge).
+    const paidRentR = await db().query<{ paid_rent: string }>(
+      `SELECT COALESCE(SUM(rp.amount), 0) AS paid_rent
+         FROM rent_payments rp
+         JOIN tenants t ON t.id = rp.tenant_id
+        WHERE t.org_id = $1
+          AND t.is_archived = false
+          AND rp.payment_date >= $2::date
+          AND COALESCE(rp.payment_type, '') NOT IN ('Adjustment (credit)', 'Adjustment')${scopeMonthRp3.sql}`,
+      activeLord ? [org, ms, activeLord] : [org, ms],
+    );
+    const rentPaidMonth = Number(paidRentR.rows[0]?.paid_rent ?? 0);
+    const rentCollectionRatePct = rentRollMonthly > 0 ? Math.round((rentPaidMonth / rentRollMonthly) * 100) : null;
+
     return NextResponse.json({
       monthStart: ms,
       totals: {
         rentRollMonthly, activeTenancies: rentRoll.length,
         monthCharged, monthPaid,
+        // 124 — the honest numbers. UI should prefer these two over monthCharged/monthPaid.
+        rent: {
+          dueMonth: rentRollMonthly,
+          paidMonth: rentPaidMonth,
+          collectionRatePct: rentCollectionRatePct,
+          note: "Rent expected = sum of active tenancies × monthly-equivalent. Paid = rent_payments this month, excluding manual Adjustment (credit) rows.",
+        },
         owed: arrears.reduce((s, a) => s + a.owed, 0), inArrears: arrears.length,
         allTimeCharged: balances.rows.reduce((s, b) => s + Number(b.total_charged), 0), allTimePaid: balances.rows.reduce((s, b) => s + Number(b.total_paid), 0),
         prevMonthCharged: prev.charged, prevMonthPaid: prev.paid,
