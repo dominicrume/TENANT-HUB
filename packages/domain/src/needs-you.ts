@@ -16,7 +16,7 @@
  * (docs/BUILD_PLAN.md M4) and slot into GROUP_ORDER.
  */
 
-export type NeedsYouKind = "repairs" | "housing_benefit" | "money" | "signoffs" | "handover";
+export type NeedsYouKind = "repairs" | "housing_benefit" | "money" | "signoffs" | "cadence" | "handover";
 
 export interface NeedsYouItem {
   kind: NeedsYouKind;
@@ -51,10 +51,11 @@ export const GROUP: Record<NeedsYouKind, string> = {
   housing_benefit: "Housing benefit",
   money: "Money owed",
   signoffs: "Sign-offs",
+  cadence: "Reviews & wellbeing",
   handover: "Handover",
 };
-export const GROUP_ORDER: NeedsYouKind[] = ["repairs", "housing_benefit", "money", "signoffs", "handover"];
-export const GROUP_ICON: Record<NeedsYouKind, string> = { repairs: "⚒", housing_benefit: "£", money: "!", signoffs: "✎", handover: "☰" };
+export const GROUP_ORDER: NeedsYouKind[] = ["repairs", "housing_benefit", "money", "signoffs", "cadence", "handover"];
+export const GROUP_ICON: Record<NeedsYouKind, string> = { repairs: "⚒", housing_benefit: "£", money: "!", signoffs: "✎", cadence: "◷", handover: "☰" };
 
 /* ── Row shapes: the minimum each source must provide ───────────────────── */
 export interface TenantRow {
@@ -65,6 +66,10 @@ export interface ChargeRow { tenant_id: string; amount: number | string; is_paid
 export interface TicketRow { id: string; room_number: string | null; issue_type: string; status: string; assigned_to: string | null; reported_by: string | null; created_at: string; }
 export interface DraftRow { id: string; step: number; expires_at: string | null; machine_state: { extracted?: { full_name?: string } } | null; }
 export interface HandoverRow { id: string; shift_date: string; }
+/** Latest reliance-support-plan review_date per tenant (null = never set). 125 / Phase B of 123. */
+export interface ReviewRow { tenant_id: string; review_date: string | null; }
+/** Latest sessions.session_date where kind='wellbeing_check' per tenant (null = never recorded). 125. */
+export interface WellbeingRow { tenant_id: string; last_check_date: string | null; }
 
 export interface NeedsYouInput {
   tenants: TenantRow[];
@@ -72,12 +77,21 @@ export interface NeedsYouInput {
   tickets: TicketRow[];
   drafts: DraftRow[];
   handoversToday: HandoverRow[];
+  /** 125: one row per active tenant whose support plan carries a review_date. */
+  reviews?: ReviewRow[];
+  /** 125: one row per active tenant, carrying their last wellbeing check date. */
+  wellbeing?: WellbeingRow[];
   now?: Date;
 }
 
 const DAY = 864e5;
 const HB_PENDING_DAYS = 28;
 const ARREARS_WEEKS = 2;
+/** 125: a quarterly review inside 14 days is "due soon"; past 0 is overdue. */
+const REVIEW_DUE_SOON_DAYS = 14;
+/** 125: wellbeing check at 7+ days is overdue — the cadence chip at 4 was "warn", /needs-you only
+ *  surfaces overdue because this list is for things that need a person TODAY. */
+const WELLBEING_OVERDUE_DAYS = 7;
 
 const daysAgo = (iso: string | null | undefined, now: Date) => (iso ? Math.floor((now.getTime() - new Date(iso).getTime()) / DAY) : null);
 const money = (n: number) => `£${n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -158,6 +172,52 @@ export function buildNeedsYou(input: NeedsYouInput): NeedsYouResponse {
     });
   }
 
+  // Cadence: a tenant's quarterly review has gone past, or their wellbeing check
+  // is overdue (≥7 days). The tenant-page chips flag these ambiently (123); this
+  // promotes them to the decisions list so the dashboard badge counts them too.
+  // 125 / Phase B of 123.
+  for (const r of input.reviews ?? []) {
+    const t = byId.get(r.tenant_id);
+    if (!t || !r.review_date) continue;
+    const daysUntil = Math.round((new Date(r.review_date).getTime() - now.getTime()) / DAY);
+    if (daysUntil < 0) {
+      items.push({
+        kind: "cadence", tone: "due",
+        title: `Quarterly review overdue: ${who(t)}`,
+        detail: `Review was set for ${r.review_date} · ${-daysUntil} ${-daysUntil === 1 ? "day" : "days"} ago · reset the plan or move the date`,
+        href: `/tenants/${t.id}?tab=support-plan`, cta: "Open the plan",
+      });
+    } else if (daysUntil <= REVIEW_DUE_SOON_DAYS) {
+      items.push({
+        kind: "cadence", tone: "warn",
+        title: `Quarterly review due in ${daysUntil} ${daysUntil === 1 ? "day" : "days"}: ${who(t)}`,
+        detail: `Set for ${r.review_date} · open the plan, re-score, pick the next three goals`,
+        href: `/tenants/${t.id}?tab=support-plan`, cta: "Open the plan",
+      });
+    }
+  }
+  for (const w of input.wellbeing ?? []) {
+    const t = byId.get(w.tenant_id);
+    if (!t) continue;
+    const daysSince = w.last_check_date ? Math.floor((now.getTime() - new Date(w.last_check_date).getTime()) / DAY) : null;
+    if (daysSince === null) {
+      // No wellbeing check ever recorded for an active tenant — this is itself overdue.
+      items.push({
+        kind: "cadence", tone: "warn",
+        title: `No wellbeing check on record: ${who(t)}`,
+        detail: "Weekly wellbeing is Reliance's own cadence · log the first one so this stops being silent",
+        href: `/tenants/${t.id}?tab=sessions`, cta: "Log a wellbeing check",
+      });
+    } else if (daysSince >= WELLBEING_OVERDUE_DAYS) {
+      items.push({
+        kind: "cadence", tone: "due",
+        title: `Wellbeing check overdue: ${who(t)}`,
+        detail: `Last check was ${daysSince} days ago · weekly is the minimum, Reliance follows up on every action`,
+        href: `/tenants/${t.id}?tab=sessions`, cta: "Log a wellbeing check",
+      });
+    }
+  }
+
   // Handover: after midday, if nobody has written today's handover yet.
   if (now.getHours() >= 12 && input.handoversToday.length === 0) {
     items.push({
@@ -179,7 +239,7 @@ export function buildNeedsYou(input: NeedsYouInput): NeedsYouResponse {
       housingBenefitAtRisk: active.filter((t) => t.housing_benefit_status === "suspended" || t.housing_benefit_status === "in_progress").length,
       repairsOpen: open.length,
     },
-    checked: ["housing benefit", "service charges", "repairs", "signatures", "handovers"],
+    checked: ["housing benefit", "service charges", "repairs", "signatures", "quarterly reviews", "wellbeing checks", "handovers"],
     generatedAt: now.toISOString(),
   };
 }

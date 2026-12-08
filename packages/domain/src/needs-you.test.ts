@@ -34,6 +34,8 @@ describe("buildNeedsYou", () => {
     const r = buildNeedsYou(base());
     const kinds = r.items.map((i) => i.kind);
     expect(kinds).toEqual(["repairs", "housing_benefit", "housing_benefit", "money", "signoffs", "handover"]);
+    // sanity: group order is the canonical shipping order used by the UI.
+    expect(GROUP_ORDER).toEqual(["repairs", "housing_benefit", "money", "signoffs", "cadence", "handover"]);
     const idx = kinds.map((k) => GROUP_ORDER.indexOf(k));
     expect([...idx].sort((a, b) => a - b)).toEqual(idx);
   });
@@ -68,5 +70,34 @@ describe("buildNeedsYou", () => {
     const r = buildNeedsYou({ tenants: [], charges: [], tickets: [], drafts: [], handoversToday: [], now: new Date("2026-09-26T09:00:00Z") });
     expect(r.items).toEqual([]);
     expect(r.stats).toEqual({ peopleHoused: 0, moneyOwed: 0, housingBenefitAtRisk: 0, repairsOpen: 0 });
+  });
+
+  // 125 / Phase B of 123: review + wellbeing cadence now raise the badge too.
+  it("promotes an overdue review, a due-soon review, and an overdue wellbeing check to cadence items", () => {
+    const b = base();
+    b.reviews = [
+      { tenant_id: "a", review_date: day(5) },     // 5 days ago → overdue
+      { tenant_id: "b", review_date: day(-7) },    // 7 days from now → due soon
+      { tenant_id: "c", review_date: day(-90) },   // far future → ignored
+    ];
+    b.wellbeing = [
+      { tenant_id: "a", last_check_date: day(8) }, // 8 days since → overdue
+      { tenant_id: "b", last_check_date: day(3) }, // 3 days since → fine
+      { tenant_id: "c", last_check_date: null },   // never recorded → warn
+    ];
+    const r = buildNeedsYou(b);
+    const cadence = r.items.filter((i) => i.kind === "cadence");
+    expect(cadence.map((i) => i.title)).toEqual([
+      "Quarterly review overdue: Amina Khan, Room 4",
+      "Wellbeing check overdue: Amina Khan, Room 4",
+      "Quarterly review due in 6 days: Ben Osei, Room 2",
+      "No wellbeing check on record: Cara Lee, Room 7",
+    ]);
+    // ignores archived tenant d's cadence rows even if present.
+    const bad = buildNeedsYou({ ...b, reviews: [...b.reviews, { tenant_id: "d", review_date: day(30) }], wellbeing: [...b.wellbeing, { tenant_id: "d", last_check_date: day(60) }] });
+    expect(bad.items.filter((i) => i.kind === "cadence").some((i) => i.title.includes("Dan Old"))).toBe(false);
+    // and "checked" includes the two new cadences so the "everything else" line stays honest.
+    expect(r.checked).toContain("quarterly reviews");
+    expect(r.checked).toContain("wellbeing checks");
   });
 });
