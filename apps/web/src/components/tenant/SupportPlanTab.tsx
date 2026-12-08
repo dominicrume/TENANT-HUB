@@ -6,6 +6,7 @@ import { SUPPORT_PLAN_PRESETS, SupportPlan, SupportPlanObjective, SupportPlanSte
 import { DigitalSignaturePad } from "../form/DigitalSignaturePad";
 import { useAuth } from "../../contexts/AuthContext";
 import { toDateInput } from "../../lib/date-input";
+import { toast } from "../../lib/toast";
 
 export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?: CanonicalTenant }) {
   const { profile } = useAuth();
@@ -75,9 +76,12 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
     if (!res.ok) {
       const b = await res.json().catch(() => null);
       setSaveMsg(`✗ Save failed${b?.error ? ` — ${b.error}` : ""}`);
+      // 128: the inline text is the local signal; the toast is the global one.
+      toast.err(b?.error ?? "Support plan save failed");
       return;
     }
     setSaveMsg(`✓ Saved at ${new Date().toLocaleTimeString("en-GB")}`);
+    toast.ok("Support plan saved");
     // 120 — broadcast so SessionsTab (and any other panel reading the plan)
     // re-fetches the active objectives without a full page reload. Without
     // this, ticking a new objective and bouncing to Sessions showed the

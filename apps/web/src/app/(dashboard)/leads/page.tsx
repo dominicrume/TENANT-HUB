@@ -17,6 +17,7 @@ import { LEAD_STAGES, LEAD_SOURCES, REFERENCE_KINDS, REFERENCE_METHODS, REFERENC
 import { formatDateTime, formatShortDate } from "../../../lib/format";
 import { useAuth } from "../../../contexts/AuthContext";
 import { DateTimeField } from "../../../components/form/DateTimeField";
+import { toast } from "../../../lib/toast";
 
 interface PropertyOpt { id: string; name: string; postcode?: string | null; landlordName: string | null; units?: Array<{ id: string; reference: string; status: string }> }
 interface Staff { id: string; full_name: string }
@@ -53,10 +54,11 @@ export default function LeadsPage() {
     try {
       const r = await fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ full_name: name, phone, email, source, notes, property_id: propertyId || null, unit_id: unitId || null }) });
       const b = await r.json().catch(() => null);
-      if (!r.ok) { setError(b?.error ?? "Could not add"); return; }
+      if (!r.ok) { setError(b?.error ?? "Could not add"); toast.err(b?.error ?? "Could not add the lead"); return; }
       setName(""); setPhone(""); setEmail(""); setNotes(""); setPropertyId(""); setUnitId(""); setAdding(false);
+      toast.ok(`${name || "Lead"} added`);
       await load();
-    } catch { setError("Could not reach the server."); } finally { setBusy(null); }
+    } catch { setError("Could not reach the server."); toast.err("Could not reach the server"); } finally { setBusy(null); }
   }
 
   async function patch(id: string, body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
@@ -64,10 +66,10 @@ export default function LeadsPage() {
     try {
       const r = await fetch(`/api/leads/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const b = await r.json().catch(() => null);
-      if (!r.ok) { setError(b?.error ?? "Could not update"); return null; }
+      if (!r.ok) { setError(b?.error ?? "Could not update"); toast.err(b?.error ?? "Could not update the lead"); return null; }
       await load();
       return b ?? {};
-    } catch { setError("Could not reach the server."); return null; }
+    } catch { setError("Could not reach the server."); toast.err("Could not reach the server"); return null; }
     finally { setBusy(null); }
   }
 

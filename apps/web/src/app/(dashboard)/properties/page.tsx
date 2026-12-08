@@ -24,6 +24,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "../../../contexts/AuthContext";
 import { AddressField } from "../../../components/AddressField";
+import { toast } from "../../../lib/toast";
 
 interface Property {
   id: string; name: string; address_line1: string | null; city: string | null; postcode: string | null;
@@ -114,7 +115,7 @@ export default function PropertiesPage() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: llName, contact_email: llEmail || null, contact_phone: llPhone || null }),
       });
-      if (!lr.ok) { const b = await lr.json().catch(() => null); setSaveError(b?.error ?? "Could not add the landlord"); setBusy(false); return; }
+      if (!lr.ok) { const b = await lr.json().catch(() => null); setSaveError(b?.error ?? "Could not add the landlord"); toast.err(b?.error ?? "Could not add the landlord"); setBusy(false); return; }
       resolvedLandlordId = ((await lr.json()) as { id: string }).id;
       setLlName(""); setLlEmail(""); setLlPhone("");
     }
@@ -123,7 +124,8 @@ export default function PropertiesPage() {
       body: JSON.stringify({ name, address_line1: address || null, postcode: postcode || null, asset_class: assetClass, landlord_id: resolvedLandlordId }),
     });
     setBusy(false);
-    if (!res.ok) { const b = await res.json().catch(() => null); setSaveError(b?.error ?? "Could not add the property"); return; }
+    if (!res.ok) { const b = await res.json().catch(() => null); setSaveError(b?.error ?? "Could not add the property"); toast.err(b?.error ?? "Could not add the property"); return; }
+    toast.ok(`${name} added`);
     setName(""); setAddress(""); setPostcode(""); setAssetClass("supported"); setLandlordId(""); setAdding(false);
     void load();
   }
@@ -137,7 +139,8 @@ export default function PropertiesPage() {
       body: JSON.stringify({ name: llName, contact_email: llEmail || null, contact_phone: llPhone || null }),
     });
     setLlBusy(false);
-    if (!res.ok) { const b = await res.json().catch(() => null); setLlError(b?.error ?? "Could not add the landlord"); return; }
+    if (!res.ok) { const b = await res.json().catch(() => null); setLlError(b?.error ?? "Could not add the landlord"); toast.err(b?.error ?? "Could not add the landlord"); return; }
+    toast.ok(`${llName} added`);
     setLlName(""); setLlEmail(""); setLlPhone(""); setShowAddLandlord(false);
     void load(); // properties list stays populated with the old data until this resolves (H8)
   }

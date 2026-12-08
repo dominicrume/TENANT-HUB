@@ -13,6 +13,7 @@ import { AvatarPhoto } from "../../../../components/AvatarPhoto";
 import { FilesPanel } from "../../../../components/files/FilesPanel";
 import { useParams, useRouter } from "next/navigation";
 import { formatShortDate } from "../../../../lib/format";
+import { toast } from "../../../../lib/toast";
 
 interface Landlord { id: string; name: string; contact_email: string | null; contact_phone: string | null; notes: string | null; created_at: string; has_portal?: boolean | null; portal_name?: string | null }
 interface Prop { id: string; name: string; address_line1: string | null; city: string | null; postcode: string | null; asset_class: string; unitsCount: number; occupiedCount: number }
@@ -52,7 +53,8 @@ export default function LandlordPage() {
     setBusy(true); setSaveError(null);
     const r = await fetch(`/api/landlords/${id}`, { method: "DELETE" });
     setBusy(false);
-    if (!r.ok) { const b = await r.json().catch(() => null); setSaveError(b?.error ?? "Could not remove"); return; }
+    if (!r.ok) { const b = await r.json().catch(() => null); setSaveError(b?.error ?? "Could not remove"); toast.err(b?.error ?? "Could not remove the landlord"); return; }
+    toast.ok(`${data.landlord.name} removed`);
     router.push("/landlords");
     router.refresh();
   }
@@ -62,8 +64,9 @@ export default function LandlordPage() {
     setBusy(true); setSaveError(null);
     const r = await fetch(`/api/landlords/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, contact_email: email || null, contact_phone: phone || null, notes: notes || null, has_portal: hasPortal }) });
     setBusy(false);
-    if (!r.ok) { const b = await r.json().catch(() => null); setSaveError(b?.error ?? "Could not save"); return; }
+    if (!r.ok) { const b = await r.json().catch(() => null); setSaveError(b?.error ?? "Could not save"); toast.err(b?.error ?? "Could not save the landlord"); return; }
     setEditing(false);
+    toast.ok("Landlord saved");
     await load();
   }
 
