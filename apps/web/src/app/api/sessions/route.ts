@@ -102,6 +102,46 @@ export async function POST(req: Request) {
       }
     }
 
+    // 126 / sync gap closure: write a 'meeting' diary entry so "it happened" is
+    // visible from the day view, not only the tenant's sessions tab. The
+    // session row IS the source of truth; the diary row is a read-through
+    // for the day grid and is intentionally best-effort — a diary insert
+    // failure must not roll back the session write (H3 — projections are
+    // derive-only: the diary is a view onto session data, nothing more).
+    if (sessionId && auth.actor.org_id) {
+      try {
+        const kind = (parsed.data as { kind?: string }).kind ?? "support_session";
+        const tR = await db().query<{ full_name: string }>(
+          "SELECT full_name FROM tenants WHERE id = $1",
+          [parsed.data.tenant_id],
+        );
+        const tenantName = tR.rows[0]?.full_name ?? "tenant";
+        const label = kind === "wellbeing_check" ? "Wellbeing check" : "Support session";
+        const sessionDate: string = (parsed.data as { session_date?: string }).session_date ?? new Date().toISOString().slice(0, 10);
+        const duration = (parsed.data as { duration_minutes?: number }).duration_minutes ?? (kind === "wellbeing_check" ? 15 : 60);
+        const startsAt = `${sessionDate}T12:00:00Z`;
+        const endsAt = new Date(new Date(startsAt).getTime() + duration * 60_000).toISOString();
+        await writeWithAudit({
+          table: "diary_entries",
+          record: {
+            org_id: auth.actor.org_id,
+            kind: "meeting",
+            title: `${label} · ${tenantName}`,
+            starts_at: startsAt,
+            ends_at: endsAt,
+            tenant_id: parsed.data.tenant_id,
+            done_at: new Date().toISOString(),
+            created_by: auth.actor.user_name || auth.actor.user_id || "system",
+          } as Record<string, unknown>,
+          action: "CREATE",
+          tenant_id: parsed.data.tenant_id,
+          ...auth.actor,
+        });
+      } catch {
+        // Best-effort: the session is already committed. Swallow and move on.
+      }
+    }
+
     return NextResponse.json(data, { status: 201 });
   } catch (err) {
     const message = toSafeErrorMessage(err, "Unknown error");

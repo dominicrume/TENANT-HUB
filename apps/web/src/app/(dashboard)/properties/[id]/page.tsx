@@ -28,10 +28,19 @@ interface PropertyDetail {
 }
 interface LandlordOption { id: string; name: string }
 
+interface PropertyNewLaws {
+  new_count: number;
+  newest: { id: string; title: string | null; published_on: string | null } | null;
+}
+
 export default function PropertyDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [data, setData] = useState<PropertyDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 126 / sync gap: a regulation the agent has already linked to this
+  // property was only visible on /new-laws; staff on the property page itself
+  // never saw it. The banner surfaces the count and deep-links to the item.
+  const [newLaws, setNewLaws] = useState<PropertyNewLaws | null>(null);
   const [landlordOptions, setLandlordOptions] = useState<LandlordOption[]>([]);
   const [landlordBusy, setLandlordBusy] = useState(false);
   const [landlordError, setLandlordError] = useState<string | null>(null);
@@ -125,6 +134,14 @@ export default function PropertyDetailPage() {
   }, [id]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { fetch("/api/landlords").then((r) => (r.ok ? r.json() : [])).then(setLandlordOptions).catch(() => {}); }, []);
+  // 126: pull the new-laws count tied to THIS property. Cheap, no-store, best-effort.
+  useEffect(() => {
+    if (!id) return;
+    fetch(`/api/properties/${id}/new-laws`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: PropertyNewLaws | null) => d && setNewLaws(d))
+      .catch(() => {});
+  }, [id]);
 
   async function changeLandlord(landlordId: string) {
     setLandlordBusy(true); setLandlordError(null);
@@ -212,6 +229,37 @@ export default function PropertyDetailPage() {
         {[property.address_line1, property.city, property.postcode].filter(Boolean).join(", ") || "No address on file yet"}
         {(filesInfo.photos > 0 || filesInfo.documents > 0) && <> · {filesInfo.photos} photo{filesInfo.photos === 1 ? "" : "s"} · {filesInfo.documents} document{filesInfo.documents === 1 ? "" : "s"}</>}
       </p>
+
+      {/* 126 — New-laws banner. The regulation-watch agent has already linked
+          this property to N regulation changes; make that visible where staff
+          actually open the property. Clicking jumps to /new-laws anchored on
+          the newest item for review. Amber 'warn' tone, same visual weight as
+          the "Not housed yet" CTA on the tenant page. */}
+      {newLaws && newLaws.new_count > 0 && (
+        <Link
+          href={`/new-laws${newLaws.newest ? `#reg-${newLaws.newest.id}` : ""}`}
+          className="card"
+          style={{
+            display: "flex", alignItems: "center", gap: 12, marginBottom: 18,
+            background: "#FFF6E5", borderColor: "#E8A84C", color: "#0F1C2E",
+            textDecoration: "none",
+          }}
+        >
+          <div style={{ fontSize: 22, lineHeight: 1 }}>⚖︎</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 600 }}>
+              {newLaws.new_count} new {newLaws.new_count === 1 ? "regulation" : "regulations"} affect{newLaws.new_count === 1 ? "s" : ""} this property
+            </div>
+            {newLaws.newest?.title && (
+              <div className="muted" style={{ fontSize: 13, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                Newest: {newLaws.newest.title}
+                {newLaws.newest.published_on && <> · {formatShortDate(newLaws.newest.published_on)}</>}
+              </div>
+            )}
+          </div>
+          <div className="muted" style={{ fontSize: 13 }}>Open →</div>
+        </Link>
+      )}
 
       <section className="card" style={{ marginBottom: 18 }}>
         <div className="ch"><h3>Landlord</h3></div>
