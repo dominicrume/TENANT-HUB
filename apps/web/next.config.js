@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // 129 — strip the "X-Powered-By: Next.js" banner. Fingerprints the stack
+  // to every passer-by for no benefit.
+  poweredByHeader: false,
   transpilePackages: [
     "@tenant-hub/ui",
     "@tenant-hub/domain",
@@ -16,6 +19,24 @@ const nextConfig = {
     "@tenant-hub/telemetry",
     "@tenant-hub/kya",
   ],
+  // 129 — baseline security headers on every response. CSP stays out for now
+  // (Next's inline scripts make a report-only pass worth its own commit); the
+  // low-risk fundamentals land here. HSTS preload is turned on because the
+  // app is only served over https on Railway.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(self)" },
+        ],
+      },
+    ];
+  },
   // BUILD_PLAN C05: folded pages keep working links. Evaluated before middleware.
   async redirects() {
     return [
