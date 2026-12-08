@@ -3,6 +3,7 @@ import { complete, activeProvider } from "@tenant-hub/ai";
 import { db, writeWithAudit } from "@tenant-hub/db";
 import { getApiAuth } from "../../../../lib/api-auth";
 import { toSafeErrorMessage } from "../../../../lib/safe-error";
+import { materialiseUserAiKey, toCompleteUserKey } from "../../../../lib/user-ai-key";
 
 /**
  * POST /api/intake/ocr — extract tenant fields from an uploaded form image.
@@ -40,8 +41,12 @@ Omit keys you cannot find. No commentary.`;
     prompt += `\n\nFORM TEXT:\n${text}`;
   }
 
+  // 130: BYOK — prefer the user's own AI key if they set one.
+  const material = await materialiseUserAiKey(auth.actor.user_id);
+  const userKey = material ? toCompleteUserKey(material) : undefined;
+
   try {
-    const raw = await complete({ prompt, image, maxTokens: 700 });
+    const raw = await complete({ prompt, image, maxTokens: 700, userKey });
     const json = raw.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
     const extracted = JSON.parse(json) as Record<string, unknown>;
     const confidence = Object.fromEntries(Object.keys(extracted).map((k) => [k, "high"]));

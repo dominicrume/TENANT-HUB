@@ -37,6 +37,18 @@ export async function readUserAiKey(profileId: string): Promise<UserAiKeySummary
   return { provider: row.provider, suffix: row.key_suffix, createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
+/**
+ * 130: the shape packages/ai complete() consumes via its optional `userKey`
+ * option. Maps user-facing "anthropic" → router's "claude" so routes don't
+ * have to know about the mismatch.
+ */
+export type CompleteUserKey = { provider: "openai" | "claude" | "gemini"; apiKey: string };
+
+export function toCompleteUserKey(material: UserAiKeyMaterial): CompleteUserKey {
+  const provider = material.provider === "anthropic" ? "claude" : material.provider;
+  return { provider, apiKey: material.apiKey };
+}
+
 /** For complete() when it starts reading per-user keys. Returns null if
  *  the user hasn't set one or the vault is closed. Never logged. */
 export async function materialiseUserAiKey(profileId: string): Promise<UserAiKeyMaterial | null> {

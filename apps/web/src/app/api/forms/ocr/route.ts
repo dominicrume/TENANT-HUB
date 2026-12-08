@@ -3,6 +3,7 @@ import { complete, activeProvider } from "@tenant-hub/ai";
 import { db } from "@tenant-hub/db";
 import { getApiAuth } from "../../../../lib/api-auth";
 import { toSafeErrorMessage } from "../../../../lib/safe-error";
+import { materialiseUserAiKey, toCompleteUserKey } from "../../../../lib/user-ai-key";
 
 interface FormSchemaField { id: string; label: string }
 
@@ -47,8 +48,12 @@ If you cannot find a value for a key, omit it. Do not invent information. Do not
     prompt += `\n\nDOCUMENT TEXT:\n${text}`;
   }
 
+  // 130: BYOK — prefer the user's own AI key if they set one.
+  const material = await materialiseUserAiKey(auth.actor.user_id);
+  const userKey = material ? toCompleteUserKey(material) : undefined;
+
   try {
-    const raw = await complete({ prompt, image, maxTokens: 1000 });
+    const raw = await complete({ prompt, image, maxTokens: 1000, userKey });
     const json = raw.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
     const extracted = JSON.parse(json) as Record<string, unknown>;
     return NextResponse.json({ extracted });

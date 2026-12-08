@@ -1,5 +1,6 @@
 import { complete, activeProvider } from "@tenant-hub/ai";
 import { db, insertDocumentBlob, writeWithAudit } from "@tenant-hub/db";
+import { materialiseUserAiKey, toCompleteUserKey } from "./user-ai-key";
 
 /**
  * 110 / M7 — storage moved off Supabase Storage onto Railway's own file
@@ -36,7 +37,10 @@ Structure the document with clear headings:
 
 Write it in a formal, supportive, UK-English tone suitable for a housing association file. Return ONLY the markdown.`;
 
-  const rawMarkdown = await complete({ prompt, maxTokens: 1500 });
+  // 130: BYOK — the acting user's key (not the tenant's).
+  const material = await materialiseUserAiKey(actor.user_id);
+  const userKey = material ? toCompleteUserKey(material) : undefined;
+  const rawMarkdown = await complete({ prompt, maxTokens: 1500, userKey });
   const markdown = rawMarkdown.replace(/^```(?:markdown)?/i, "").replace(/```$/, "").trim();
 
   const fileName = `support-plan-${tenantId}-${Date.now()}.md`;

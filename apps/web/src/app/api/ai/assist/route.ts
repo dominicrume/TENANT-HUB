@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { complete } from "@tenant-hub/ai";
 import { getApiAuth } from "../../../../lib/api-auth";
 import { toSafeErrorMessage } from "../../../../lib/safe-error";
+import { materialiseUserAiKey, toCompleteUserKey } from "../../../../lib/user-ai-key";
 
 export const dynamic = "force-dynamic";
 
@@ -44,11 +45,18 @@ export async function POST(req: Request) {
 
   const ctx = Object.entries(body?.context ?? {}).filter(([, v]) => typeof v === "string" && v).map(([k, v]) => `${k}: ${v}`).join("; ");
 
+  // 130: BYOK — bill the user's own AI key if they set one; otherwise the
+  // platform key. materialiseUserAiKey returns null when the vault is closed
+  // or no key is on file, so this is zero-risk for every other tenant.
+  const material = await materialiseUserAiKey(auth.actor.user_id);
+  const userKey = material ? toCompleteUserKey(material) : undefined;
+
   try {
     const out = await complete({
       system: `You help staff in UK supported housing write ${PURPOSE[purpose]} Write in UK English, first person plural or neutral, no headings, no markdown, no preamble — return only the note itself. Never invent names, dates, amounts or events that aren't in the input. Staff shorthand: HB = Housing Benefit, UC = Universal Credit, HMO = house in multiple occupation, SW = support worker, LL = landlord, EPC/EICR/gas cert = property certificates, R2R = right to rent, DWP = Department for Work and Pensions, HA = housing association. Expand shorthand only to these meanings; never guess at others. ${ctx ? `Context: ${ctx}.` : ""}`,
       prompt: ACTION[action](text),
       maxTokens: 500,
+      userKey,
     });
     return NextResponse.json({ text: out.trim() });
   } catch (err) {

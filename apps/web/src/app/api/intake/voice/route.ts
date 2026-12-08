@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { complete, transcribe, activeProvider } from "@tenant-hub/ai";
 import { getApiAuth } from "../../../../lib/api-auth";
 import { toSafeErrorMessage } from "../../../../lib/safe-error";
+import { materialiseUserAiKey, toCompleteUserKey } from "../../../../lib/user-ai-key";
 
 /**
  * POST /api/intake/voice — extract tenant fields from a voice recording.
@@ -45,7 +46,12 @@ Omit keys you cannot find. No commentary.
 TRANSCRIPT:
 "${transcript}"`;
 
-    const raw = await complete({ prompt, maxTokens: 700 });
+    // 130: BYOK — the user's own AI key wins over the platform key when set.
+    // transcribe() still uses OpenAI Whisper (bound to platform OPENAI_API_KEY)
+    // for now; a parallel BYOK path for voice lands with the next audit round.
+    const material = await materialiseUserAiKey(auth.actor.user_id);
+    const userKey = material ? toCompleteUserKey(material) : undefined;
+    const raw = await complete({ prompt, maxTokens: 700, userKey });
     const json = raw.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
     const extracted = JSON.parse(json) as Record<string, unknown>;
     const confidence = Object.fromEntries(Object.keys(extracted).map((k) => [k, "high"]));

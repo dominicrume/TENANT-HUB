@@ -15,6 +15,16 @@ export interface CompleteOptions {
   maxTokens?: number;
   image?: string; // base64 data url
   provider?: AIBrainProvider;
+  /**
+   * 130 / Phase B of 113 — a per-user AI key resolved from the user_ai_keys
+   * table (migration 070, materialised via lib/user-ai-key.materialiseUserAiKey
+   * in apps/web). Resolution happens on the ROUTE side, not here, because
+   * packages/ai is forbidden from depending on packages/db directly (topology).
+   * When provided, it wins over the platform env var so a tenant on the BYOK
+   * plan bills their own key. When absent, we fall back to the platform key
+   * exactly as before.
+   */
+  userKey?: { provider: AIBrainProvider; apiKey: string };
 }
 
 // OpenAI only, for now (Rume, 2026-10-05) — other provider keys (Azure,
@@ -25,11 +35,25 @@ export function activeProvider(): string {
   return "none";
 }
 
+/**
+ * 130: a per-request check used by routes that early-exit when there's no
+ * provider. A user with their own key (userKey) can still complete even if
+ * the platform env has nothing. Routes that know they're BYOK-capable call
+ * this instead of activeProvider() to gate the "no provider configured"
+ * short-circuit.
+ */
+export function hasAnyProvider(opts?: { userKey?: { provider: string; apiKey: string } }): boolean {
+  if (opts?.userKey?.apiKey) return true;
+  return activeProvider() !== "none";
+}
+
 export async function complete(opts: CompleteOptions): Promise<string> {
   const maxTokens = opts.maxTokens ?? 1500;
   const errors: string[] = [];
 
-  const providerId = opts.provider || activeProvider();
+  // 130: a user-supplied key chooses the provider. Otherwise honour the
+  // explicit opt, else the platform key present in env.
+  const providerId = opts.userKey?.provider || opts.provider || activeProvider();
 
   if (providerId === "none") {
     throw new Error("No AI provider is configured. Please check your .env keys.");
@@ -48,7 +72,9 @@ export async function complete(opts: CompleteOptions): Promise<string> {
   // surprise: one HTTP call.
   if (provider === "openai") {
     try {
-      const openai = new OpenAI({ apiKey: process.env["OPENAI_API_KEY"] });
+      // 130: prefer the user's own key when provided; else platform env.
+      const apiKey = opts.userKey?.provider === "openai" ? opts.userKey.apiKey : process.env["OPENAI_API_KEY"];
+      const openai = new OpenAI({ apiKey });
       const model = process.env["OPENAI_MODEL"] || "gpt-4o";
       const userContent: OpenAI.Chat.Completions.ChatCompletionContentPart[] | string = opts.image
         ? [{ type: "text", text: opts.prompt }, { type: "image_url", image_url: { url: opts.image } }]
@@ -72,7 +98,10 @@ export async function complete(opts: CompleteOptions): Promise<string> {
   try {
     const { getBrainModel } = await import("./router");
     const { generateText } = await import("ai");
-    const model = getBrainModel(provider);
+    // 130: pass through the user's own key when the caller supplied one for
+    // this provider; else the Vercel SDK reads the platform env as before.
+    const apiKeyOverride = opts.userKey?.provider === provider ? opts.userKey.apiKey : undefined;
+    const model = getBrainModel(provider, apiKeyOverride);
 
     // Prepare content for vision or text
     let content: any = opts.prompt;
