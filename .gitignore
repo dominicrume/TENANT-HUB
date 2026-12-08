@@ -16,3 +16,6 @@ coverage
 
 # Estate Ops reference source (untracked donor repo; never commit, never import)
 estate-ops*/
+
+# Claude Code per-machine tool permissions and session state (not shared).
+.claude/
