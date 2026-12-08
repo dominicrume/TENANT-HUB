@@ -329,12 +329,12 @@ export default function TenantDetailPage() {
           </select>
           {hbError && <p style={{ color: "#E05252", fontSize: "12px", margin: 0 }}>{hbError}</p>}
 
-          <button 
+          <button
             onClick={() => {
               if (tenant?.housing_benefit_status !== "active") {
-                window.alert("❌ Cannot mark as Ready to Move-In. Housing Benefit status is not Active (Green). Please resolve the benefit issue first.");
+                toast.err("Housing benefit is not Active yet — resolve the benefit first, then mark Ready to Move-In.");
               } else {
-                window.alert("✅ Tenant marked as Ready to Move-In!");
+                toast.ok("Tenant marked as Ready to Move-In");
               }
             }}
             style={{ padding: "10px", background: "var(--navy)", color: "#fff", borderRadius: "8px", border: "none", fontWeight: 600, fontSize: "12px", cursor: "pointer" }}
@@ -630,9 +630,9 @@ export default function TenantDetailPage() {
                   }
                   const data = await res.json();
                   set("hb_document_url", `/api/documents/${data.id}/file`);
-                  alert("Document uploaded safely to the vault!");
+                  toast.ok("Document uploaded to the vault");
                 } catch (err) {
-                  alert("Failed to upload document: " + (err instanceof Error ? err.message : "unknown error"));
+                  toast.err("Could not upload: " + (err instanceof Error ? err.message : "unknown error"));
                 } finally {
                   e.target.value = '';
                 }

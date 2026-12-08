@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { CanonicalTenant, ReliancePack } from "@tenant-hub/validation";
 import { DigitalSignaturePad } from "../form/DigitalSignaturePad";
 import { toDateInput } from "../../lib/date-input";
+import { toast } from "../../lib/toast";
 
 // The tabs inside the Reliance Intake wizard
 type Step = "dashboard" | "referral" | "missing-person" | "consents";
@@ -85,25 +86,31 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
     if (!data.missing_person?.next_of_kin_name) missing.push("Next of Kin Name");
     
     if (missing.length > 0) {
-      window.alert(`Validation Error: Missing required sections:\n- ${missing.join("\n- ")}`);
+      // 127: validation gaps are now a toast, not a blocking alert. The panel
+      // was the only form left that interrupted the thought with an OS alert.
+      toast.err(`Missing required sections: ${missing.join(", ")}`);
       setSaving(false);
       return;
     }
-    
+
     // Save to Forms DB
     const res = await fetch(`/api/tenants/${tenantId}/forms`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ template_id: "reliance-intake-pack", data }),
     });
-    
-    // If Housing Benefit Consent or HB Ref is updated, sync back to core Tenant to protect revenue
-    await fetch(`/api/tenants/${tenantId}`, {
+
+    // 127 / silent-save hygiene: the HB-status PATCH used to fire-and-forget;
+    // a 401 or 403 left the user believing their save stuck while the critical
+    // revenue flag silently didn't update. Capture the response, surface a
+    // toast on failure, and refuse to mark the whole save "✓" until the
+    // tenant status actually synced.
+    const patchRes = await fetch(`/api/tenants/${tenantId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        // Mark as 'active' (Green) if they signed consent and have a reference.
-        // Mark as 'suspended' (Red/At Risk) if they are missing critical revenue documents.
+        // 'active' (Green) if they signed consent and have a reference.
+        // 'suspended' (Red/At Risk) if critical revenue documents are missing.
         housing_benefit_status: (data.consents.bcc_housing_benefit_consent_signed_by && data.tracker.housing_benefit_reference) ? "active" : "suspended"
       })
     });
@@ -111,9 +118,17 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
     setSaving(false);
     if (!res.ok) {
       setSaveMsg("✗ Save failed");
+      toast.err("Reliance pack save failed");
+      return;
+    }
+    if (!patchRes.ok) {
+      const body = await patchRes.json().catch(() => null);
+      setSaveMsg("✗ HB status did not sync");
+      toast.err(body?.error ?? "Housing-benefit status did not sync — try again");
       return;
     }
     setSaveMsg(`✓ Saved at ${new Date().toLocaleTimeString("en-GB")}`);
+    toast.ok("Reliance pack saved");
   }
 
   function handlePrint() {
@@ -142,7 +157,7 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
 
   async function notifyNextOfKin() {
     if (!data?.missing_person.next_of_kin_contact) {
-      window.alert("Please provide a contact number first.");
+      toast.err("Please provide a contact number first.");
       return;
     }
     const res = await fetch("/api/communications", {
@@ -157,9 +172,9 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
       })
     });
     if (res.ok) {
-      window.alert("SMS Notification dispatched successfully.");
+      toast.ok("SMS notification sent to next of kin");
     } else {
-      window.alert("Failed to send SMS.");
+      toast.err("Could not send SMS — check the number and try again");
     }
   }
 

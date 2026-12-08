@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { type FormTemplate, type FormFieldSchema } from "../../../../components/tenant/DynamicFormTab";
 import { TextField, SelectField, FormSection } from "../../../../components/form/fields";
+import { toast } from "../../../../lib/toast";
 
 export default function FormBuilderPage() {
   const [templates, setTemplates] = useState<FormTemplate[]>([]);
@@ -36,8 +37,11 @@ export default function FormBuilderPage() {
       })
     });
     setSaving(false);
-    if (res.ok) alert("Template saved successfully.");
-    else alert("Failed to save template.");
+    if (res.ok) toast.ok("Template saved");
+    else {
+      const body = await res.json().catch(() => null);
+      toast.err(body?.error ?? "Could not save the template");
+    }
   }
 
   function addField() {

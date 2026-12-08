@@ -14,6 +14,7 @@ import { useAuth } from "../../../../../contexts/AuthContext";
 import { hashRecord } from "../../../../../lib/hash";
 import { TenantCreateSchema } from "@tenant-hub/validation";
 import { canonicalSubset, type Draft } from "../../../../../lib/intake";
+import { toast } from "../../../../../lib/toast";
 
 export default function ReviewPage() {
   const { draftId } = useParams<{ draftId: string }>();
@@ -125,7 +126,10 @@ export default function ReviewPage() {
     });
     
     if (!res.ok) {
-      alert("Failed to save draft. Please try again.");
+      // 127: was a blocking alert. The intake flow should never stop the
+      // thought with an OS dialog.
+      const body = await res.json().catch(() => null);
+      toast.err(body?.error ?? "Could not save the draft — try again");
       setBusy(false);
       return;
     }
