@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import { CanonicalTenant, ReliancePack } from "@tenant-hub/validation";
 import { DigitalSignaturePad } from "../form/DigitalSignaturePad";
 import { toDateInput } from "../../lib/date-input";
@@ -8,13 +9,34 @@ import { toast } from "../../lib/toast";
 
 // The tabs inside the Reliance Intake wizard
 type Step = "dashboard" | "referral" | "missing-person" | "consents";
+const STEPS: readonly Step[] = ["dashboard", "referral", "missing-person", "consents"];
 
 export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tenant?: CanonicalTenant }) {
   const [data, setData] = useState<ReliancePack | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
-  const [step, setStep] = useState<Step>("dashboard");
+  // 141 — the Sign-up pack's "Open form" for Missing persons / Fire
+  // evacuation / Confidentiality / Weekly service charge agreement deep-links
+  // via ?tab=reliance-intake&step=<name>. Seed state from that so the user
+  // lands on the exact sub-page, not the dashboard.
+  const searchParams = useSearchParams();
+  const initialStep: Step = (() => {
+    const q = searchParams?.get("step");
+    return q && (STEPS as readonly string[]).includes(q) ? (q as Step) : "dashboard";
+  })();
+  const [step, setStep] = useState<Step>(initialStep);
+  // Deep-linked re-navigation: if the user clicks "Open form" again while
+  // already on the Reliance tab, update the step from the URL.
+  useEffect(() => {
+    const q = searchParams?.get("step");
+    if (q && (STEPS as readonly string[]).includes(q) && q !== step) {
+      setStep(q as Step);
+    }
+    // step isn't in deps on purpose — we only react to URL changes, not
+    // internal step changes (those are user-driven and already in sync).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   const load = useCallback(async () => {
     setLoading(true);

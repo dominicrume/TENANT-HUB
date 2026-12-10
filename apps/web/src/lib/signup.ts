@@ -7,7 +7,19 @@
  * that must also exist as a PDF. Templates with the landlord's letterhead
  * are coming from Osama; until then every slot can be filled by upload.
  */
-export interface SignupSlot { name: string; pdf?: boolean; form?: string; aliases?: string[] }
+export interface SignupSlot {
+  name: string;
+  pdf?: boolean;
+  /** Tab key to open on the tenant page. */
+  form?: string;
+  /** 141 — optional second argument to onOpenTab: the inner step inside a
+   *  multi-step tab (e.g. the Reliance Intake tab's internal steps are
+   *  "dashboard" | "referral" | "missing-person" | "consents"). Lets the
+   *  signup pack deep-link straight to the right sub-page instead of
+   *  dumping the user on a tab's default view. */
+  subStep?: string;
+  aliases?: string[];
+}
 export interface SignupSection { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; title: string; slots: SignupSlot[] }
 
 export const SIGNUP_SECTIONS: SignupSection[] = [
@@ -15,26 +27,24 @@ export const SIGNUP_SECTIONS: SignupSection[] = [
     { name: "File contents" },
     { name: "Support checklist" },
     { name: "Personal details form", form: "personal" },
-    // 116 — `form: "missing"` pointed to a tab that doesn't exist, so the
-    // "Open form" button silently did nothing. Slot keeps camera + upload
-    // (the only working flows). If the handwritten form needs a digital
-    // equivalent later, build a real tab and re-add `form: "missing"`.
-    { name: "Missing persons form" },
+    // 141 — Rume, 2026-12-10: "it's crazy that I'm even saying… no forms
+    // attached to all these different places." 116 stubbed these because
+    // the sub-steps didn't exist yet; 138/139/140 built them. Rewired now.
+    { name: "Missing persons form", form: "reliance-intake", subStep: "missing-person" },
     { name: "Excluded licence agreement", pdf: true, aliases: ["licence agreement", "tenancy agreement"] },
     { name: "New extended licence agreement", pdf: true, aliases: ["extended licence"] },
     { name: "Authorisation form", pdf: true, aliases: ["authorisation letter", "authorization"] },
-    { name: "Fire evacuation form" },
-    { name: "Confidentiality form", form: "personal", aliases: ["confidentiality"] },
-    { name: "Weekly service charge agreement", form: "ledger", aliases: ["service charge agreement"] },
+    { name: "Fire evacuation form", form: "reliance-intake", subStep: "consents" },
+    { name: "Confidentiality form", form: "reliance-intake", subStep: "consents", aliases: ["confidentiality"] },
+    { name: "Weekly service charge agreement", form: "reliance-intake", subStep: "consents", aliases: ["service charge agreement"] },
     { name: "Licence key facts", pdf: true, aliases: ["key fact"] },
     { name: "NIL income form", aliases: ["nil income"] },
   ] },
   { n: 2, title: "Assessment", slots: [
-    // 116 — same dead-link fix as Missing persons: `form: "initial"` and
-    // `form: "risk"` pointed at tabs that were never built. Camera + upload
-    // still work, which is Rume's "every slot either opens a form or lets
-    // you upload" minimum. Wire form keys back when real tabs exist.
-    { name: "Referral initial assessment", aliases: ["initial assessment", "initial risk assessment"] },
+    // 141 — Referral & initial assessment is a step inside the Reliance Intake
+    // tab (step="referral"); wire it up. Risk assessment stays upload-only
+    // until a digital form exists for it.
+    { name: "Referral initial assessment", form: "reliance-intake", subStep: "referral", aliases: ["initial assessment", "initial risk assessment"] },
     { name: "Risk assessment" },
   ] },
   { n: 3, title: "Section 3", slots: [] },

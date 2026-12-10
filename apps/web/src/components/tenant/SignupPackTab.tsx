@@ -18,7 +18,7 @@ import { formatShortDate } from "../../lib/format";
  * The landlord-letterhead templates for auto-fill + e-signature arrive from
  * Osama; the slots are ready for them.
  */
-export function SignupPackTab({ tenantId, onOpenTab }: { tenantId: string; onOpenTab?: (tab: string) => void }) {
+export function SignupPackTab({ tenantId, onOpenTab }: { tenantId: string; onOpenTab?: (tab: string, subStep?: string) => void }) {
   const [data, setData] = useState<FilesResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +77,7 @@ export function SignupPackTab({ tenantId, onOpenTab }: { tenantId: string; onOpe
                   </div>
                   <div className="btns">
                     {f && vi >= 0 && <button type="button" className="btn ghost sm" onClick={() => setOpen(vi)}>View</button>}
-                    {sl.form && onOpenTab && <button type="button" className="btn ghost sm" onClick={() => onOpenTab(sl.form!)}>Open form</button>}
+                    {sl.form && onOpenTab && <button type="button" className="btn ghost sm" onClick={() => onOpenTab(sl.form!, sl.subStep)}>Open form</button>}
                     <button type="button" className="btn ghost sm" disabled={busy === sl.name} onClick={() => setCamera({ slot: sl.name, section: sec.n })}>📷</button>
                     <button type="button" className={f ? "btn ghost sm" : "rel sm"} disabled={busy === sl.name} onClick={() => { setPending({ slot: sl.name, section: sec.n }); fileRef.current?.click(); }}>{busy === sl.name ? "Uploading…" : f ? "Replace" : "Upload"}</button>
                   </div>

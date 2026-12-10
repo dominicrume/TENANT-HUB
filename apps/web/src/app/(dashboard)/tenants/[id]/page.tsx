@@ -191,8 +191,15 @@ export default function TenantDetailPage() {
     void load();
   }, [load]);
 
-  function setTab(key: string) {
-    router.replace(`/tenants/${id}?tab=${key}`);
+  // 141 — subStep flows to tabs that have internal steps (today: Reliance
+  // Intake). The signup pack's "Open form" passes it so clicking "Missing
+  // persons form" lands on tab=reliance-intake&step=missing-person, not the
+  // dashboard step. Any tab without an internal step just ignores it.
+  function setTab(key: string, subStep?: string) {
+    const url = subStep
+      ? `/tenants/${id}?tab=${key}&step=${subStep}`
+      : `/tenants/${id}?tab=${key}`;
+    router.replace(url);
   }
 
   function set(field: string, value: string) {
@@ -681,14 +688,14 @@ export default function TenantDetailPage() {
 
       {tab === "support-plan" && <SupportPlanTab tenantId={id} tenant={tenant!} />}
       {tab === "reliance-intake" && <RelianceIntakeTab tenantId={id} tenant={tenant!} />}
-      {tab === "signup" && <SignupPackTab tenantId={id} onOpenTab={(t) => setTab(t)} />}
+      {tab === "signup" && <SignupPackTab tenantId={id} onOpenTab={(t, sub) => setTab(t, sub)} />}
       {tab === "sessions" && <SessionsTab tenantId={id} tenantName={tenant?.full_name} />}
       {tab === "ledger" && <LedgerTab tenantId={id} />}
       {tab === "maintenance" && <MaintenanceTab tenantId={id} roomNumber={tenant?.room_number} />}
       {/* 116 — `?tab=documents` now aliases to the Sign-up pack (documents
           nest under it; the tab is no longer in CORE_TABS). Existing links
           and emails that point to ?tab=documents keep working. */}
-      {tab === "documents" && <SignupPackTab tenantId={id} onOpenTab={(t) => setTab(t)} />}
+      {tab === "documents" && <SignupPackTab tenantId={id} onOpenTab={(t, sub) => setTab(t, sub)} />}
       {tab === "id-check" && <><IdCheckTab tenantId={id} /><ReferencesPanel tenantId={id} /></>}
       {tab === "notes" && <NotesTab tenantId={id} />}
       {tab === "messages" && <MessagesTab tenantId={id} tenantName={tenant?.full_name} />}
