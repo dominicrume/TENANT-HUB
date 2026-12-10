@@ -141,6 +141,35 @@ export const ReferralAssessmentSchema = z.object({
   alcohol_worker_details: z.string().optional(),
 });
 
+// 153 — Licence pack. The four slots in the Sign-up pack that were
+// PDF-only until today ("Excluded licence agreement", "New extended
+// licence agreement", "Authorisation form", "Licence key facts") become
+// first-class digital forms with auto-populate + e-signature. Same pattern
+// as the Reliance consents: a full statement block, name/date as read-only
+// tiles, DigitalSignaturePad for the signature.
+export const LicencePackSchema = z.object({
+  // Excluded Licence Agreement — the base occupancy contract.
+  excluded_licence_weekly_charge: z.string().optional(),
+  excluded_licence_signed_by: z.string().optional(),
+  excluded_licence_date: z.string().optional(),
+
+  // New Extended Licence — issued when the tenant progresses past the
+  // initial excluded-licence period.
+  extended_licence_signed_by: z.string().optional(),
+  extended_licence_date: z.string().optional(),
+
+  // Authorisation Form — authorises Reliance to act on the tenant's behalf
+  // with named agencies (BCC, DWP, GP, probation, social services).
+  authorisation_agencies: z.string().optional(),
+  authorisation_signed_by: z.string().optional(),
+  authorisation_date: z.string().optional(),
+
+  // Licence Key Facts — the statutory key-facts disclosure the tenant
+  // reads before signing the licence agreement.
+  key_facts_signed_by: z.string().optional(),
+  key_facts_date: z.string().optional(),
+});
+
 // The Overall Pack Tracker
 export const ReliancePackTrackerSchema = z.object({
   housing_benefit_claim_date: z.string().optional(),
@@ -160,6 +189,7 @@ export const ReliancePackSchema = z.object({
   missing_person: MissingPersonSchema.default({}),
   consents: ConsentsSchema.default({}),
   referral: ReferralAssessmentSchema.default({}),
+  licences: LicencePackSchema.default({}),
 });
 
 export type ReliancePack = z.infer<typeof ReliancePackSchema>;
@@ -167,3 +197,4 @@ export type MissingPerson = z.infer<typeof MissingPersonSchema>;
 export type RelianceConsents = z.infer<typeof ConsentsSchema>;
 export type ReferralAssessment = z.infer<typeof ReferralAssessmentSchema>;
 export type ReliancePackTracker = z.infer<typeof ReliancePackTrackerSchema>;
+export type LicencePack = z.infer<typeof LicencePackSchema>;

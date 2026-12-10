@@ -330,24 +330,49 @@ export const SupportPlanCategorySchema = z.object({
   objectives: z.array(SupportPlanObjectiveSchema),
 });
 
+/**
+ * 153 — Reliance booklet page 17 ("Support Plan Review"). Each quarterly
+ * (or sooner) review captures: date, who did it, outcome, what changed,
+ * and the next review due. The surface lives at the bottom of the
+ * Support Plan tab; printing a plan now includes its full review history.
+ */
+export const SupportPlanReviewSchema = z.object({
+  /** ISO date of the review meeting. */
+  review_date: z.string(),
+  /** Full name of the staff member who ran the review. */
+  reviewer: z.string(),
+  /** What's working, what's not, what changed on the plan. */
+  summary: z.string(),
+  /** When is the next one due? */
+  next_review_date: z.string().optional(),
+  /** Base64 PNG of the tenant's signature confirming they were present. */
+  tenant_signature: z.string().optional(),
+  /** Base64 PNG of the staff signature. */
+  worker_signature: z.string().optional(),
+});
+export type SupportPlanReview = z.infer<typeof SupportPlanReviewSchema>;
+
 export const SupportPlanSchema = z.object({
   id: z.string().uuid().optional(),
   tenant_id: z.string().uuid(),
-  
+
   initial_date: z.string(),
   review_date: z.string(),
   support_workers: z.array(z.string()).default([]),
-  
+
   categories: z.array(SupportPlanCategorySchema),
-  
+
   additional_needs: z.string().optional(),
-  
+
   overall_client_signature: z.string().optional(),
   overall_client_signature_date: z.string().optional(),
-  
+
   overall_worker_signature: z.string().optional(),
   overall_worker_signature_date: z.string().optional(),
-  
+
+  /** 153 — Historical reviews. Default [] keeps pre-153 plans valid. */
+  reviews: z.array(SupportPlanReviewSchema).default([]).optional(),
+
   created_at: z.string().optional(),
   updated_at: z.string().optional(),
 });

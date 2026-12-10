@@ -33,7 +33,14 @@ export interface SignupSlot {
     | "fire_evacuation"      // reliance pack consents.fire_evacuation signed
     | "data_protection"      // reliance pack consents.data_protection signed
     | "service_charge"       // reliance pack consents.service_charge_agreement signed
-    | "referral";            // reliance pack referral.date_of_assessment set
+    | "referral"             // reliance pack referral.date_of_assessment set
+    // 153 — the four PDF-only licence/authorisation slots are now digital
+    // forms under reliance-intake?step=licences. Each has its own signed_by
+    // predicate so the Sign-up pack ticks itself off when the tenant signs.
+    | "excluded_licence"
+    | "extended_licence"
+    | "authorisation"
+    | "key_facts";
 }
 export interface SignupSection { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; title: string; slots: SignupSlot[] }
 
@@ -46,13 +53,13 @@ export const SIGNUP_SECTIONS: SignupSection[] = [
     // attached to all these different places." 116 stubbed these because
     // the sub-steps didn't exist yet; 138/139/140 built them. Rewired now.
     { name: "Missing persons form", form: "reliance-intake", subStep: "missing-person", digitalKey: "missing_person" },
-    { name: "Excluded licence agreement", pdf: true, aliases: ["licence agreement", "tenancy agreement"] },
-    { name: "New extended licence agreement", pdf: true, aliases: ["extended licence"] },
-    { name: "Authorisation form", pdf: true, aliases: ["authorisation letter", "authorization"] },
+    { name: "Excluded licence agreement", form: "reliance-intake", subStep: "licences", aliases: ["licence agreement", "tenancy agreement"], digitalKey: "excluded_licence" },
+    { name: "New extended licence agreement", form: "reliance-intake", subStep: "licences", aliases: ["extended licence"], digitalKey: "extended_licence" },
+    { name: "Authorisation form", form: "reliance-intake", subStep: "licences", aliases: ["authorisation letter", "authorization"], digitalKey: "authorisation" },
     { name: "Fire evacuation form", form: "reliance-intake", subStep: "consents", digitalKey: "fire_evacuation" },
     { name: "Confidentiality form", form: "reliance-intake", subStep: "consents", aliases: ["confidentiality"], digitalKey: "data_protection" },
     { name: "Weekly service charge agreement", form: "reliance-intake", subStep: "consents", aliases: ["service charge agreement"], digitalKey: "service_charge" },
-    { name: "Licence key facts", pdf: true, aliases: ["key fact"] },
+    { name: "Licence key facts", form: "reliance-intake", subStep: "licences", aliases: ["key fact"], digitalKey: "key_facts" },
     { name: "NIL income form", aliases: ["nil income"] },
   ] },
   { n: 2, title: "Assessment", slots: [
@@ -107,6 +114,12 @@ export interface SignupDigitalCtx {
       fire_evacuation_signed_by?: string | null;
       service_charge_agreement_signed_by?: string | null;
     } | null;
+    licences?: {
+      excluded_licence_signed_by?: string | null;
+      extended_licence_signed_by?: string | null;
+      authorisation_signed_by?: string | null;
+      key_facts_signed_by?: string | null;
+    } | null;
   } | null;
 }
 
@@ -130,6 +143,14 @@ export function slotCompleteDigitally(slot: SignupSlot, ctx: SignupDigitalCtx): 
       return Boolean(p?.consents?.service_charge_agreement_signed_by);
     case "referral":
       return Boolean(p?.referral?.date_of_assessment || p?.referral?.first_name);
+    case "excluded_licence":
+      return Boolean(p?.licences?.excluded_licence_signed_by);
+    case "extended_licence":
+      return Boolean(p?.licences?.extended_licence_signed_by);
+    case "authorisation":
+      return Boolean(p?.licences?.authorisation_signed_by);
+    case "key_facts":
+      return Boolean(p?.licences?.key_facts_signed_by);
     default:
       return false;
   }

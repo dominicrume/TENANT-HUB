@@ -8,8 +8,24 @@ import { toDateInput } from "../../lib/date-input";
 import { toast } from "../../lib/toast";
 
 // The tabs inside the Reliance Intake wizard
-type Step = "dashboard" | "referral" | "missing-person" | "consents";
-const STEPS: readonly Step[] = ["dashboard", "referral", "missing-person", "consents"];
+type Step = "dashboard" | "referral" | "missing-person" | "stage2" | "consents" | "licences";
+const STEPS: readonly Step[] = ["dashboard", "referral", "missing-person", "stage2", "consents", "licences"];
+
+// 153 — Reliance Wave 2 enums. Picked from the booklet pages' printed
+// checkbox lists so the structured values match what the HA already uses
+// on paper (no mapping layer required when staff compare the two).
+const GENDER_OPTIONS = ["Male", "Female", "Non-binary", "Prefer not to say"] as const;
+const MARITAL_OPTIONS = ["Single", "Married", "Civil Partnership", "Separated", "Divorced", "Widowed", "Prefer not to say"] as const;
+const ETHNICITY_OPTIONS = [
+  "White British", "White Irish", "Any other White background",
+  "Mixed — White & Black Caribbean", "Mixed — White & Black African", "Mixed — White & Asian", "Any other mixed background",
+  "Asian / Asian British — Indian", "Asian / Asian British — Pakistani", "Asian / Asian British — Bangladeshi", "Any other Asian background",
+  "Black / Black British — Caribbean", "Black / Black British — African", "Any other Black background",
+  "Arab", "Chinese", "Other ethnic group", "Prefer not to say",
+] as const;
+const RELIGION_OPTIONS = ["None", "Christian", "Muslim", "Hindu", "Sikh", "Jewish", "Buddhist", "Other", "Prefer not to say"] as const;
+const ORIENTATION_OPTIONS = ["Heterosexual", "Gay / Lesbian", "Bisexual", "Other", "Prefer not to say"] as const;
+const COMMUNICATION_NEEDS = ["Interpreter required", "Large print", "British Sign Language", "Easy-read / plain language", "Hearing loop", "None"] as const;
 
 export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tenant?: CanonicalTenant }) {
   const [data, setData] = useState<ReliancePack | null>(null);
@@ -86,7 +102,8 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
             next_of_kin_relationship: tenant.nok_relationship,
             next_of_kin_address: tenant.nok_address ?? undefined,
           },
-          consents: {}
+          consents: {},
+          licences: {}
         };
         setData(initialPack);
       }
@@ -193,6 +210,9 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
   const handleConsentChange = (key: keyof ReliancePack["consents"], value: string) => {
     setData({ ...data, consents: { ...data.consents, [key]: value } });
   };
+  const handleLicenceChange = (key: keyof NonNullable<ReliancePack["licences"]>, value: string) => {
+    setData({ ...data, licences: { ...(data.licences ?? {}), [key]: value } });
+  };
 
   async function notifyNextOfKin() {
     if (!data?.missing_person.next_of_kin_contact) {
@@ -228,7 +248,9 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
           { id: "dashboard", label: "Pack Tracker" },
           { id: "referral", label: "Initial Assessment" },
           { id: "missing-person", label: "Missing Person" },
-          { id: "consents", label: "Consents & Policies" }
+          { id: "stage2", label: "Stage 2 & Agreement" },
+          { id: "consents", label: "Consents & Policies" },
+          { id: "licences", label: "Licences & Authorisation" }
         ].map(s => (
           <button
             key={s.id}
@@ -312,40 +334,346 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
         </div>
       )}
 
-      {/* STEP 2: REFERRAL / INITIAL ASSESSMENT */}
+      {/* STEP 2: REFERRAL / INITIAL ASSESSMENT — Stage 1 (pages 5-6 of the
+          Reliance booklet). Health + contacts + substance use are in the
+          stage2 step (step 4) since they're Stage-2 of the paper booklet. */}
       {step === "referral" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+          {/* Auto-populated from the tenant record — same read-only pattern
+              as the Missing Person panel. Support worker never retypes. */}
           <div style={{ background: "#F8F4EF", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
-            <h3 style={{ margin: "0 0 16px 0", fontSize: "15px", color: "var(--navy)" }}>Personal Details (Auto-Populated)</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
-              <TextInput label="First Name" value={data.referral.first_name} onChange={(v: string) => handleRefChange("first_name", v)} />
-              <TextInput label="Surname" value={data.referral.surname} onChange={(v: string) => handleRefChange("surname", v)} />
-              <TextInput label="NINO" value={data.referral.nino} onChange={(v: string) => handleRefChange("nino", v)} />
-              <TextInput label="Date of Birth" type="date" value={data.referral.dob} onChange={(v: string) => handleRefChange("dob", v)} />
-              <TextInput label="Mobile" value={data.referral.mobile_no} onChange={(v: string) => handleRefChange("mobile_no", v)} />
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Already on file</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              From the tenant record — tap <a href={`/tenants/${tenantId}`} style={{ color: "var(--navy)", textDecoration: "underline" }}>Personal details</a> to change.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
+              <ReadOnly label="First name" value={tenant?.full_name?.split(" ")[0]} />
+              <ReadOnly label="Surname" value={tenant?.full_name?.split(" ").slice(1).join(" ")} />
+              <ReadOnly label="Date of birth" value={toDateInput(tenant?.dob)} />
+              <ReadOnly label="NINO" value={tenant?.nino} />
+              <ReadOnly label="Mobile" value={tenant?.mobile} />
+              <ReadOnly label="Current address" value={[tenant?.address, tenant?.postcode].filter(Boolean).join(", ") || undefined} fullWidth />
             </div>
           </div>
 
+          {/* Stage-1 fields (booklet page 5, "Personal Details" continuation
+              and bottom of referral). Place of birth, work number, gender,
+              marital status, reason for homelessness, current medications. */}
           <div style={{ background: "#fff", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
-            <h3 style={{ margin: "0 0 16px 0", fontSize: "15px", color: "var(--navy)" }}>Physical & Mental Health</h3>
-            <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-              <TextInput label="Registered GP" value={data.referral.registered_gp} onChange={(v: string) => handleRefChange("registered_gp", v)} />
-              <TextInput label="Physical Health Conditions" value={data.referral.physical_health} onChange={(v: string) => handleRefChange("physical_health", v)} />
-              <TextInput label="Mental Health Conditions" value={data.referral.mental_health} onChange={(v: string) => handleRefChange("mental_health", v)} />
-              <TextInput label="Prescribed Medication" value={data.referral.medication} onChange={(v: string) => handleRefChange("medication", v)} />
-              
-              <div style={{ marginTop: "10px" }}>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--navy)", marginBottom: "8px" }}>Substance Use</label>
-                <div style={{ display: "flex", gap: "20px" }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
-                    <input type="checkbox" checked={data.referral.uses_drugs} onChange={(e) => handleRefChange("uses_drugs", e.target.checked)} />
-                    Uses Drugs
-                  </label>
-                  <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
-                    <input type="checkbox" checked={data.referral.uses_alcohol} onChange={(e) => handleRefChange("uses_alcohol", e.target.checked)} />
-                    Uses Alcohol
-                  </label>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Stage 1 — Personal details continued</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              The rest of what Birmingham City Council needs for a Housing Benefit assessment.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
+              <TextInput label="Place of birth" value={data.referral.place_of_birth} onChange={(v: string) => handleRefChange("place_of_birth", v)} />
+              <TextInput label="Work number" value={data.referral.work_no} onChange={(v: string) => handleRefChange("work_no", v)} />
+              <SelectInput label="Gender" value={data.referral.gender} options={GENDER_OPTIONS} onChange={(v: string) => handleRefChange("gender", v)} />
+              <SelectInput label="Marital status" value={data.referral.marital_status} options={MARITAL_OPTIONS} onChange={(v: string) => handleRefChange("marital_status", v)} />
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Reason for homelessness</label>
+                <textarea
+                  value={data.referral.reason_for_homelessness || ""}
+                  onChange={(e) => handleRefChange("reason_for_homelessness", e.target.value)}
+                  rows={3}
+                  placeholder="In their own words — eviction, relationship breakdown, leaving care, discharged from hospital, left prison, fleeing violence, etc."
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Current medications</label>
+                <textarea
+                  value={data.referral.medication || ""}
+                  onChange={(e) => handleRefChange("medication", e.target.value)}
+                  rows={2}
+                  placeholder="One per line — name, dose, frequency (e.g. Sertraline 50mg, once daily)"
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Diversity Monitoring (booklet page 7). Required by BCC for
+              equalities reporting; the paper form has every one of these as
+              a printed checkbox list — we mirror that with structured
+              selects so the answers roll up cleanly for reports. */}
+          <div style={{ background: "#F8FAFC", padding: "20px", borderRadius: "12px", border: "1px solid #E2E8F0" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Diversity monitoring</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              Reliance reports these to BCC in aggregate — individual answers are not shared externally.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
+              <SelectInput label="Ethnic origin" value={data.referral.ethnicity} options={ETHNICITY_OPTIONS} onChange={(v: string) => handleRefChange("ethnicity", v)} />
+              <SelectInput label="Religion" value={data.referral.religion} options={RELIGION_OPTIONS} onChange={(v: string) => handleRefChange("religion", v)} />
+              <SelectInput label="Sexual orientation" value={data.referral.sexual_orientation} options={ORIENTATION_OPTIONS} onChange={(v: string) => handleRefChange("sexual_orientation", v)} />
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "8px" }}>Communication needs</label>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "12px" }}>
+                  {COMMUNICATION_NEEDS.map((opt) => {
+                    const checked = (data.referral.communication_needs || []).includes(opt);
+                    return (
+                      <label key={opt} style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", background: "#fff", padding: "6px 12px", borderRadius: "999px", border: "1px solid #E2E8F0", cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const cur = data.referral.communication_needs || [];
+                            handleRefChange("communication_needs", e.target.checked ? [...cur, opt] : cur.filter((x: string) => x !== opt));
+                          }}
+                        />
+                        {opt}
+                      </label>
+                    );
+                  })}
                 </div>
+                <TextInput label="Details (if 'Interpreter' or 'Other' selected)" value={data.referral.communication_needs_details} onChange={(v: string) => handleRefChange("communication_needs_details", v)} />
+              </div>
+            </div>
+          </div>
+
+          {/* Financial information (booklet page 8). Income sources, benefits
+              in payment, total received, frequency, debts and gambling — the
+              latter two flagged for the Support Plan if present. */}
+          <div style={{ background: "#fff", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Financial information</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              What's coming in each week. Debts and gambling flag an Achieve-Economic-Wellbeing support need in the plan.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
+              <TextInput label="Income sources" value={data.referral.income_sources} onChange={(v: string) => handleRefChange("income_sources", v)} />
+              <TextInput label="Benefits in payment" value={data.referral.benefits} onChange={(v: string) => handleRefChange("benefits", v)} />
+              <TextInput label="Total amount received (£)" value={data.referral.total_amount_received} onChange={(v: string) => handleRefChange("total_amount_received", v)} />
+              <SelectInput label="Frequency" value={data.referral.income_frequency} options={["Weekly", "Fortnightly", "Four-weekly", "Monthly"] as const} onChange={(v: string) => handleRefChange("income_frequency", v)} />
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Debts (who, how much, status)</label>
+                <textarea
+                  value={data.referral.debts || ""}
+                  onChange={(e) => handleRefChange("debts", e.target.value)}
+                  rows={2}
+                  placeholder="e.g. Council Tax arrears Birmingham CC £420 — active, DWP overpayment £1,200 — deductions in place"
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+              <TextInput label="Gambling issues?" value={data.referral.gambling_issues} onChange={(v: string) => handleRefChange("gambling_issues", v)} />
+            </div>
+          </div>
+
+          {/* Criminal record (booklet page 9). Reliance needs this for risk
+              assessment and to decide room placement. Blank = no record. */}
+          <div style={{ background: "#FEF3C7", padding: "20px", borderRadius: "12px", border: "1px solid #FDE68A" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "#78350F" }}>Criminal record</h3>
+            <p style={{ margin: "0 0 14px 0", fontSize: "12px", color: "#92400E" }}>
+              Leave blank if there is no record. Reliance needs this for risk assessment and room placement — it is not shared outside the support team.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
+              <SelectInput label="Criminal record?" value={data.referral.criminal_record} options={["No", "Spent", "Unspent"] as const} onChange={(v: string) => handleRefChange("criminal_record", v)} />
+              <TextInput label="Nature of offence" value={data.referral.offence_nature} onChange={(v: string) => handleRefChange("offence_nature", v)} />
+              <TextInput label="Date of offence" type="date" value={data.referral.offence_date} onChange={(v: string) => handleRefChange("offence_date", v)} />
+              <TextInput label="Sentence" value={data.referral.offence_sentence} onChange={(v: string) => handleRefChange("offence_sentence", v)} />
+            </div>
+          </div>
+
+          {/* Stage 1 declaration signature (booklet page 9 bottom). */}
+          <div style={{ background: "#fff", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Stage 1 declaration</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              I confirm the information above is true and complete to the best of my knowledge.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "16px", alignItems: "start" }}>
+              <ReadOnly label="Name" value={tenant?.full_name} />
+              <ReadOnly label="Date signed" value={data.referral.stage1_date || undefined} />
+              <div style={{ gridColumn: "1 / -1" }}>
+                <DigitalSignaturePad
+                  label="Tenant signature"
+                  value={data.referral.stage1_signed_by || ""}
+                  onChange={(dataUrl: string, dt: string) => {
+                    handleRefChange("stage1_signed_by", dataUrl);
+                    if (dataUrl && !data.referral.stage1_date) {
+                      handleRefChange("stage1_date", dt);
+                    }
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 4: STAGE 2 — Health, external agency contacts, substance use,
+          and the Support Agreement signed by both the tenant and a worker.
+          Booklet pages 10-12. */}
+      {step === "stage2" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+          {/* Office-use block (page 10 top) — referral received, awarded? */}
+          <div style={{ background: "#F8FAFC", padding: "20px", borderRadius: "12px", border: "1px solid #E2E8F0" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Office use</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              Completed by Reliance staff after the Stage 1 interview.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
+              <TextInput label="Referral received" type="date" value={data.referral.referral_received_date} onChange={(v: string) => handleRefChange("referral_received_date", v)} />
+              <TextInput label="Referred from" value={data.referral.referred_from} onChange={(v: string) => handleRefChange("referred_from", v)} />
+              <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", alignSelf: "center" }}>
+                <input type="checkbox" checked={!!data.referral.criteria_met} onChange={(e) => handleRefChange("criteria_met", e.target.checked)} />
+                Criteria met
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", alignSelf: "center" }}>
+                <input type="checkbox" checked={!!data.referral.placement_awarded} onChange={(e) => handleRefChange("placement_awarded", e.target.checked)} />
+                Placement awarded
+              </label>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Reason not awarded (if applicable)</label>
+                <textarea
+                  value={data.referral.reason_not_awarded || ""}
+                  onChange={(e) => handleRefChange("reason_not_awarded", e.target.value)}
+                  rows={2}
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Health — GP, physical, mental, self-harm history (booklet page 11). */}
+          <div style={{ background: "#fff", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Health</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              Everything the support worker needs to keep this tenant safe. Self-harm history flags a Stay-Safe support need in the plan.
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <TextInput label="Registered GP (surgery name & address)" value={data.referral.registered_gp} onChange={(v: string) => handleRefChange("registered_gp", v)} />
+              <div>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Physical health conditions</label>
+                <textarea
+                  value={data.referral.physical_health || ""}
+                  onChange={(e) => handleRefChange("physical_health", e.target.value)}
+                  rows={2}
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Mental health conditions</label>
+                <textarea
+                  value={data.referral.mental_health || ""}
+                  onChange={(e) => handleRefChange("mental_health", e.target.value)}
+                  rows={2}
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Self-harm or suicide history</label>
+                <textarea
+                  value={data.referral.self_harm_history || ""}
+                  onChange={(e) => handleRefChange("self_harm_history", e.target.value)}
+                  rows={2}
+                  placeholder="Dates, methods, triggers — anything the worker needs to know to spot a relapse. Blank = none disclosed."
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* External agency contacts (booklet page 11 bottom). */}
+          <div style={{ background: "#F8F4EF", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>External agency contacts</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              Everyone else on this tenant's case — name + phone + what they do.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
+              <TextInput label="Social worker" value={data.referral.social_worker} onChange={(v: string) => handleRefChange("social_worker", v)} />
+              <TextInput label="CPN (community psychiatric nurse)" value={data.referral.cpn} onChange={(v: string) => handleRefChange("cpn", v)} />
+              <TextInput label="Probation officer" value={data.referral.probation_officer} onChange={(v: string) => handleRefChange("probation_officer", v)} />
+              <TextInput label="Psychiatrist" value={data.referral.psychiatrist} onChange={(v: string) => handleRefChange("psychiatrist", v)} />
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Agency contact details (addresses, phones)</label>
+                <textarea
+                  value={data.referral.agency_contact_details || ""}
+                  onChange={(e) => handleRefChange("agency_contact_details", e.target.value)}
+                  rows={3}
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Substance use (booklet page 12). Drugs and alcohol each have
+              their own conditional block — the "uses_X" checkbox gates the
+              follow-ups. */}
+          <div style={{ background: "#fff", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Substance use</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              Flags a Stay-Safe / Be-Healthy support need. Drug- or alcohol-worker contacts help the team coordinate.
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", fontWeight: 600 }}>
+                <input type="checkbox" checked={!!data.referral.uses_drugs} onChange={(e) => handleRefChange("uses_drugs", e.target.checked)} />
+                Uses drugs
+              </label>
+              {data.referral.uses_drugs && (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px", paddingLeft: "22px", borderLeft: "2px solid #E2E8F0" }}>
+                  <TextInput label="Drug types" value={data.referral.drug_types} onChange={(v: string) => handleRefChange("drug_types", v)} />
+                  <TextInput label="Administration (smoked, injected, etc.)" value={data.referral.drug_administration} onChange={(v: string) => handleRefChange("drug_administration", v)} />
+                  <TextInput label="Drug worker (name + phone)" value={data.referral.drug_worker_details} onChange={(v: string) => handleRefChange("drug_worker_details", v)} />
+                </div>
+              )}
+
+              <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", fontWeight: 600 }}>
+                <input type="checkbox" checked={!!data.referral.uses_alcohol} onChange={(e) => handleRefChange("uses_alcohol", e.target.checked)} />
+                Uses alcohol
+              </label>
+              {data.referral.uses_alcohol && (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px", paddingLeft: "22px", borderLeft: "2px solid #E2E8F0" }}>
+                  <TextInput label="Frequency (daily, weekly, binges)" value={data.referral.alcohol_frequency} onChange={(v: string) => handleRefChange("alcohol_frequency", v)} />
+                  <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", alignSelf: "center" }}>
+                    <input type="checkbox" checked={!!data.referral.alcohol_issue} onChange={(e) => handleRefChange("alcohol_issue", e.target.checked)} />
+                    Problem drinker
+                  </label>
+                  <TextInput label="Alcohol worker (name + phone)" value={data.referral.alcohol_worker_details} onChange={(v: string) => handleRefChange("alcohol_worker_details", v)} />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Support Agreement — the paper booklet page 14. Two signatures:
+              the tenant and a Reliance support worker. Both captured here. */}
+          <div style={{ background: "#FEF2F2", padding: "20px", borderRadius: "12px", border: "1px solid #FCA5A5", breakInside: "avoid" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "#991B1B" }}>Support Agreement</h3>
+            <p style={{ margin: "0 0 14px 0", fontSize: "12px", color: "#7F1D1D" }}>
+              The formal agreement between the tenant and Reliance Social Housing CIC — both parties must sign.
+            </p>
+            <div style={{ margin: "0 0 16px 0", padding: "14px 16px", background: "#FFFFFF", border: "1px solid #FCA5A5", borderRadius: "10px", fontSize: "13px", lineHeight: 1.55, color: "#334155", whiteSpace: "pre-wrap" }}>
+{`I, the tenant, agree to:
+• engage with the support plan Reliance and I draw up together;
+• attend my agreed key-work sessions and keep the appointments I accept;
+• pay my weekly service charge and keep my Housing Benefit claim up to date;
+• tell Reliance when my circumstances change (income, health, contacts);
+• respect my housemates and keep to the house rules.
+
+Reliance Social Housing CIC agrees to:
+• provide the accommodation and support described in my support plan;
+• treat my information in line with the Data Protection consent I have signed;
+• review my support plan with me at the intervals we agree;
+• give me notice and a reason in writing before any formal action.`}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "16px", alignItems: "start" }}>
+              <ReadOnly label="Tenant name" value={tenant?.full_name} />
+              <ReadOnly label="Date signed" value={data.consents.support_agreement_date || undefined} />
+              <div style={{ gridColumn: "1 / -1" }}>
+                <DigitalSignaturePad
+                  label="Tenant signature"
+                  value={data.consents.support_agreement_tenant_signed_by || ""}
+                  onChange={(dataUrl: string, dt: string) => {
+                    handleConsentChange("support_agreement_tenant_signed_by", dataUrl);
+                    if (dataUrl && !data.consents.support_agreement_date) {
+                      handleConsentChange("support_agreement_date", dt);
+                    }
+                  }}
+                />
+              </div>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <DigitalSignaturePad
+                  label="Reliance worker signature"
+                  value={data.consents.support_agreement_staff_signed_by || ""}
+                  onChange={(dataUrl: string) => handleConsentChange("support_agreement_staff_signed_by", dataUrl)}
+                />
               </div>
             </div>
           </div>
@@ -596,6 +924,107 @@ I understand that keeping to this procedure is a condition of my occupancy.`}
         </div>
       )}
 
+      {/* STEP 6: LICENCES & AUTHORISATION — four Sign-up pack slots that
+          were PDF-only until commit 153. Each is now a digital form with
+          auto-populate + e-signature, mirroring the consents pattern. */}
+      {step === "licences" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+          <ConsentBox
+            title="Excluded Licence Agreement (file section 1, slot 6)"
+            description="The base occupancy contract — an excluded licence, not an AST. Terminates on notice without a court order."
+            fullStatement={`EXCLUDED LICENCE AGREEMENT
+
+I, the licensee named below, agree to occupy the accommodation provided by Reliance Social Housing CIC under the following terms:
+
+1. This is an excluded licence. I acknowledge that I am not a tenant and that this accommodation is provided as part of a supported-housing service, not as a self-contained letting.
+2. I will pay the weekly service charge shown below, and my rent will be met by Housing Benefit paid directly to Reliance.
+3. I will keep to the house rules and the fire-evacuation procedure I have already signed for.
+4. Reliance may terminate this licence by giving me reasonable notice in writing, without needing a court order, if I breach these terms or if I cease to need supported-housing services.
+5. I agree to engage with the support plan Reliance and I draw up together.
+
+I confirm that these terms have been explained to me in a way I understand, and I agree to be bound by them.`}
+            tenantName={tenant?.full_name}
+            amount={(data.licences ?? {}).excluded_licence_weekly_charge || ""}
+            onAmountChange={(amt: string) => handleLicenceChange("excluded_licence_weekly_charge", amt)}
+            signedBy={(data.licences ?? {}).excluded_licence_signed_by}
+            date={(data.licences ?? {}).excluded_licence_date}
+            onChange={(sign: string, dt: string) => { handleLicenceChange("excluded_licence_signed_by", sign); handleLicenceChange("excluded_licence_date", dt); }}
+            critical
+          />
+
+          <ConsentBox
+            title="New Extended Licence Agreement (file section 1, slot 7)"
+            description="Issued when the tenant progresses past the initial excluded-licence period. Same terms, longer notice."
+            fullStatement={`NEW EXTENDED LICENCE AGREEMENT
+
+I, the licensee named below, acknowledge that I have progressed past the initial Excluded Licence period with Reliance Social Housing CIC and that this Extended Licence replaces my previous Excluded Licence from the date of signing.
+
+The terms of my Excluded Licence continue to apply, with the following changes:
+• Reliance will give me no less than four weeks' notice in writing if it intends to terminate this licence (except in cases of serious breach, where the original Excluded Licence notice applies).
+• Both parties will review my support needs and the fit of this placement at every quarterly Support Plan Review.
+
+I confirm that I have read, understood and agreed to the above, and I remain bound by the fire-evacuation procedure, the service charge, and every consent I have previously signed.`}
+            tenantName={tenant?.full_name}
+            signedBy={(data.licences ?? {}).extended_licence_signed_by}
+            date={(data.licences ?? {}).extended_licence_date}
+            onChange={(sign: string, dt: string) => { handleLicenceChange("extended_licence_signed_by", sign); handleLicenceChange("extended_licence_date", dt); }}
+          />
+
+          <ConsentBox
+            title="Authorisation Form (file section 1, slot 8)"
+            description="Authorises Reliance to act on your behalf with named agencies — BCC Housing Benefit, DWP, GP, probation, social services."
+            fullStatement={`AUTHORISATION
+
+I authorise Reliance Social Housing CIC to act on my behalf with the agencies listed below — specifically to:
+• make, chase and progress enquiries about my Housing Benefit, Universal Credit and other DWP claims;
+• speak to my GP surgery, hospital or mental-health service about appointments, prescriptions and welfare where this is necessary for my support;
+• liaise with my probation officer, social worker or care coordinator where this is necessary for my support;
+• receive post addressed to me at my current accommodation.
+
+I understand that this authorisation lasts for as long as I am in supported accommodation with Reliance, and that I can withdraw it in writing at any time.`}
+            tenantName={tenant?.full_name}
+            signedBy={(data.licences ?? {}).authorisation_signed_by}
+            date={(data.licences ?? {}).authorisation_date}
+            onChange={(sign: string, dt: string) => { handleLicenceChange("authorisation_signed_by", sign); handleLicenceChange("authorisation_date", dt); }}
+          >
+            {/* Named agencies list — free text, under the full statement. */}
+            <div style={{ marginTop: "-6px", marginBottom: "16px" }}>
+              <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Named agencies (one per line)</label>
+              <textarea
+                value={(data.licences ?? {}).authorisation_agencies || ""}
+                onChange={(e) => handleLicenceChange("authorisation_agencies", e.target.value)}
+                rows={3}
+                placeholder="e.g. Birmingham City Council Housing Benefit, DWP, GP Surgery name, Probation officer name, social worker name"
+                style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+              />
+            </div>
+          </ConsentBox>
+
+          <ConsentBox
+            title="Licence Key Facts (file section 1, slot 10)"
+            description="The statutory key-facts summary of the Excluded Licence — what the tenant is agreeing to in plain language."
+            fullStatement={`LICENCE KEY FACTS
+
+Before you sign your Excluded Licence, please read and confirm the following key facts:
+
+• Your accommodation is provided under an EXCLUDED LICENCE, not an Assured Shorthold Tenancy. You are a licensee, not a tenant.
+• Reliance can end your licence by giving you reasonable notice in writing. A court order is not required for an excluded licence.
+• You must keep to the fire-evacuation procedure, the house rules, your support plan, and your service charge payment.
+• Your rent (housing costs) is met by Housing Benefit paid directly to Reliance. You must keep your HB claim live.
+• You pay a weekly service charge to Reliance for support, utilities and shared facilities. Non-payment can end your licence.
+• You will have a named support worker and a written support plan, reviewed at least every three months.
+• Information about you is kept in line with the Data Protection consent you have signed. You can see what is held about you at any time.
+• You can complain to Reliance in writing. If you are not satisfied with the response, you can escalate to the Housing Ombudsman.
+
+By signing below, I confirm I have read and understood these key facts.`}
+            tenantName={tenant?.full_name}
+            signedBy={(data.licences ?? {}).key_facts_signed_by}
+            date={(data.licences ?? {}).key_facts_date}
+            onChange={(sign: string, dt: string) => { handleLicenceChange("key_facts_signed_by", sign); handleLicenceChange("key_facts_date", dt); }}
+          />
+        </div>
+      )}
+
       {/* FOOTER */}
       <div style={{ display: "flex", alignItems: "center", gap: "14px", marginTop: "10px", borderTop: "2px solid #EDE8E1", paddingTop: "20px" }}>
         <button
@@ -649,7 +1078,7 @@ I understand that keeping to this procedure is a condition of my occupancy.`}
 
 function TextInput({ label, value, onChange, type = "text" }: any) {
   return (
-    <div>
+    <div style={{ minWidth: 0 }}>
       <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>{label}</label>
       <input
         type={type}
@@ -657,6 +1086,25 @@ function TextInput({ label, value, onChange, type = "text" }: any) {
         onChange={(e) => onChange(e.target.value)}
         style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box" }}
       />
+    </div>
+  );
+}
+
+// 153 — single-select for the diversity / Stage-1 enums. Native <select>
+// keeps the paper-form correspondence obvious and is keyboard-friendly on
+// mobile (iOS/Android show the native wheel).
+function SelectInput({ label, value, options, onChange }: { label: string; value: string | undefined; options: readonly string[]; onChange: (v: string) => void }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>{label}</label>
+      <select
+        value={value || ""}
+        onChange={(e) => onChange(e.target.value)}
+        style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", background: "#fff" }}
+      >
+        <option value="">— select —</option>
+        {options.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+      </select>
     </div>
   );
 }
@@ -761,6 +1209,7 @@ function ConsentBox({
   onChange,
   critical,
   tenantName,
+  children,
 }: any) {
   return (
     <div style={{ background: critical ? "#FEF2F2" : "#F8FAFC", border: `1px solid ${critical ? "#FCA5A5" : "#E2E8F0"}`, borderRadius: "12px", padding: "20px", breakInside: "avoid" }}>
@@ -796,6 +1245,8 @@ function ConsentBox({
           />
         </div>
       )}
+
+      {children}
 
       {/* Name + Date + Signature laid out like the paper form:
           Name and Date auto-fill, support worker only captures the signature. */}

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { CanonicalTenant } from "@tenant-hub/validation";
-import { SUPPORT_PLAN_PRESETS, SupportPlan, SupportPlanObjective, SupportPlanStep } from "@tenant-hub/validation";
+import { SUPPORT_PLAN_PRESETS, SupportPlan, SupportPlanObjective, SupportPlanStep, SupportPlanReview } from "@tenant-hub/validation";
 import { DigitalSignaturePad } from "../form/DigitalSignaturePad";
 import { useAuth } from "../../contexts/AuthContext";
 import { toDateInput } from "../../lib/date-input";
@@ -293,6 +293,125 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
           placeholder="Enter any additional needs here..."
           style={{ width: "100%", minHeight: "120px", padding: "12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", boxSizing: "border-box" }}
         />
+      </div>
+
+      {/* 153 — REVIEWS surface. Reliance's paper booklet page 17 is the
+          Support Plan Review — a quarterly (or sooner) check-in captured on
+          one row per sitting. We render each review as a card with the
+          date, the reviewer, what's changed, the next due date, and both
+          signatures. "Add review" appends a fresh card seeded with today
+          + the signed-in worker. */}
+      <div style={{ background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: "12px", padding: "20px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <h3 style={{ fontSize: "14px", fontWeight: 700, color: "#78350F", margin: 0 }}>Support Plan Reviews</h3>
+            <p style={{ fontSize: "12px", color: "#92400E", margin: "4px 0 0 0" }}>
+              Every quarterly review goes here. The council reads this history when they renew the placement.
+            </p>
+          </div>
+          <button
+            onClick={() => {
+              const today = new Date().toISOString().slice(0, 10);
+              const next = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+              const newReview: SupportPlanReview = {
+                review_date: today,
+                reviewer: profile?.full_name ?? "Support Worker",
+                summary: "",
+                next_review_date: next,
+              };
+              setData({ ...data, reviews: [...(data.reviews ?? []), newReview] });
+            }}
+            style={{ padding: "8px 14px", background: "#78350F", color: "#fff", border: "none", borderRadius: "8px", fontSize: "12.5px", fontWeight: 700, cursor: "pointer" }}
+          >
+            + Add review
+          </button>
+        </div>
+
+        {(!data.reviews || data.reviews.length === 0) && (
+          <div style={{ padding: "16px", background: "#fff", borderRadius: "8px", border: "1px dashed #FDE68A", fontSize: "13px", color: "#92400E" }}>
+            No reviews yet. The next one is due <strong>{data.review_date}</strong> — add it when it happens.
+          </div>
+        )}
+
+        {data.reviews && data.reviews.map((rev, rIdx) => (
+          <div key={rIdx} style={{ background: "#fff", border: "1px solid #FDE68A", borderRadius: "10px", padding: "16px", marginTop: "12px", breakInside: "avoid" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px", marginBottom: "12px" }}>
+              <div style={{ minWidth: 0 }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "4px" }}>Review date</label>
+                <input
+                  type="date"
+                  value={rev.review_date}
+                  onChange={(e) => {
+                    const newReviews = [...(data.reviews ?? [])];
+                    newReviews[rIdx] = { ...rev, review_date: e.target.value };
+                    setData({ ...data, reviews: newReviews });
+                  }}
+                  style={{ width: "100%", padding: "8px", borderRadius: "6px", border: "1px solid #FDE68A", fontSize: "13px", boxSizing: "border-box" }}
+                />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "4px" }}>Reviewed by</label>
+                <input
+                  type="text"
+                  value={rev.reviewer}
+                  onChange={(e) => {
+                    const newReviews = [...(data.reviews ?? [])];
+                    newReviews[rIdx] = { ...rev, reviewer: e.target.value };
+                    setData({ ...data, reviews: newReviews });
+                  }}
+                  style={{ width: "100%", padding: "8px", borderRadius: "6px", border: "1px solid #FDE68A", fontSize: "13px", boxSizing: "border-box" }}
+                />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "4px" }}>Next review due</label>
+                <input
+                  type="date"
+                  value={rev.next_review_date || ""}
+                  onChange={(e) => {
+                    const newReviews = [...(data.reviews ?? [])];
+                    newReviews[rIdx] = { ...rev, next_review_date: e.target.value };
+                    setData({ ...data, reviews: newReviews, review_date: e.target.value || data.review_date });
+                  }}
+                  style={{ width: "100%", padding: "8px", borderRadius: "6px", border: "1px solid #FDE68A", fontSize: "13px", boxSizing: "border-box" }}
+                />
+              </div>
+            </div>
+
+            <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "4px" }}>What's changed since last review</label>
+            <textarea
+              value={rev.summary}
+              onChange={(e) => {
+                const newReviews = [...(data.reviews ?? [])];
+                newReviews[rIdx] = { ...rev, summary: e.target.value };
+                setData({ ...data, reviews: newReviews });
+              }}
+              rows={4}
+              placeholder="Active goals this quarter, what's been achieved, what's still stuck, what changes we're making to the plan."
+              style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #FDE68A", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+            />
+
+            <div className="no-print" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "12px", marginTop: "14px" }}>
+              <DigitalSignaturePad
+                label="Tenant signature"
+                value={rev.tenant_signature}
+                onChange={(b64) => {
+                  const newReviews = [...(data.reviews ?? [])];
+                  newReviews[rIdx] = { ...rev, tenant_signature: b64 };
+                  setData({ ...data, reviews: newReviews });
+                }}
+              />
+              <DigitalSignaturePad
+                label="Worker signature"
+                value={rev.worker_signature}
+                onChange={(b64) => {
+                  const newReviews = [...(data.reviews ?? [])];
+                  newReviews[rIdx] = { ...rev, worker_signature: b64 };
+                  setData({ ...data, reviews: newReviews });
+                }}
+              />
+            </div>
+          </div>
+        ))}
       </div>
 
       {/* OVERALL SIGNATURE */}

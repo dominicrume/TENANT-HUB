@@ -30,6 +30,8 @@ CREATE INDEX IF NOT EXISTS idx_diary_entries_session ON public.diary_entries (se
 
 -- Support the "is there an open diary meeting for this tenant on this date?"
 -- query the Sessions POST uses before deciding whether to create or reuse.
-CREATE INDEX IF NOT EXISTS idx_diary_open_meeting_by_tenant_date
-  ON public.diary_entries (tenant_id, (starts_at::date))
+-- `starts_at::date` on a timestamptz isn't IMMUTABLE (depends on session TZ),
+-- so we index on starts_at directly and let the planner range-scan.
+CREATE INDEX IF NOT EXISTS idx_diary_open_meeting_by_tenant_starts
+  ON public.diary_entries (tenant_id, starts_at)
   WHERE kind = 'meeting' AND done_at IS NULL;
