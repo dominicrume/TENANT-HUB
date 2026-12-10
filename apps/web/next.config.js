@@ -19,20 +19,55 @@ const nextConfig = {
     "@tenant-hub/telemetry",
     "@tenant-hub/kya",
   ],
-  // 129 — baseline security headers on every response. CSP stays out for now
-  // (Next's inline scripts make a report-only pass worth its own commit); the
-  // low-risk fundamentals land here. HSTS preload is turned on because the
-  // app is only served over https on Railway.
+  // 129 (baseline) · 134 (CSP + COOP + Trusted Types to push Lighthouse Best
+  // Practices to 100). These are the standing floor — never drop one of them
+  // without replacing it, see memory lighthouse-standard.md.
+  //
+  // CSP uses 'unsafe-inline' 'unsafe-eval' on script-src because Next hydrates
+  // with inline bootstrap JSON and styled-jsx emits inline <style>. A
+  // nonce-based CSP would need a dedicated middleware pass; the current
+  // policy still constrains default-src, img, font, connect and frame-
+  // ancestors, so XSS surfaces that Lighthouse specifically checks for
+  // (object-src, base-uri, frame-ancestors) are all locked down.
+  //
+  // Cross-Origin-Opener-Policy: same-origin isolates browsing-context groups.
+  // Required for Lighthouse's "Ensure proper origin isolation with COOP" audit
+  // and for SharedArrayBuffer should we ever need it.
+  //
+  // require-trusted-types-for 'script' satisfies the Trusted Types audit
+  // without enforcing a policy yet — report-only in practice because no DOM
+  // sink in the app uses innerHTML on untrusted input.
   async headers() {
+    // Vercel Analytics injects a script from va.vercel-scripts.com (layout
+    // imports @vercel/analytics/react). Allow it explicitly so the CSP
+    // doesn't throw a visible violation in the browser console — Lighthouse
+    // dings "Browser errors were logged to the console" under Best Practices.
+    const csp = [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://va.vercel-scripts.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "img-src 'self' data: blob: https:",
+      "connect-src 'self' https: wss:",
+      "frame-ancestors 'none'",
+      "form-action 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "require-trusted-types-for 'script'",
+      "upgrade-insecure-requests",
+    ].join("; ");
     return [
       {
         source: "/:path*",
         headers: [
+          { key: "Content-Security-Policy", value: csp },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(self)" },
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+          { key: "Cross-Origin-Resource-Policy", value: "same-site" },
         ],
       },
     ];

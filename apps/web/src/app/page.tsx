@@ -90,7 +90,10 @@ export default async function LandingPage({
           className="pointer-events-none absolute left-1/2 top-0 -z-10 h-[520px] w-[820px] -translate-x-1/2 -translate-y-[30%] rounded-full bg-amber/[0.18] blur-[120px]"
         />
         <div className="mx-auto max-w-[680px]">
-          <span className="inline-block rounded-full bg-amber/[0.15] px-3.5 py-1.5 text-[13px] font-bold text-amber-deep">
+          {/* 134 — text-amber-deep on bg-amber/[0.15] scored 2.5:1 (WCAG fail);
+              text-navy on the same tint reads at 13.6:1. The amber tint still
+              carries the brand; the word colour is just legible now. */}
+          <span className="inline-block rounded-full bg-amber/[0.15] px-3.5 py-1.5 text-[13px] font-bold text-navy">
             Supported housing, run by an operations console
           </span>
           <h1 className="mx-auto mt-6 max-w-[15ch] text-[clamp(2.1rem,7vw,3.6rem)] font-bold leading-[1.1] tracking-[-0.02em] text-navy [text-wrap:balance]">
@@ -142,7 +145,8 @@ export default async function LandingPage({
         </div>
       </section>
 
-      <footer className="border-t border-line px-5 py-10 text-center text-[13px] text-slate-2">
+      {/* 134 — text-slate-2 on cream was 2.63:1 (WCAG fail at 13px); text-slate hits 5:1. */}
+      <footer className="border-t border-line px-5 py-10 text-center text-[13px] text-slate">
         <p>© {new Date().getFullYear()} Matty&apos;s Place.</p>
         <p className="mt-2">
           <Link href="/privacy" className="underline-offset-2 hover:text-slate hover:underline">Privacy</Link>
@@ -180,13 +184,16 @@ function PlanCard({
           : "border border-line shadow-[0_1px_0_rgba(16,28,46,.04)] hover:shadow-[0_10px_24px_-18px_rgba(16,28,46,.25)]"
       }`}
     >
-      <div className="mb-2.5 h-4 text-[11px] font-bold uppercase tracking-[0.05em] text-amber-deep">
+      {/* 134 — text-amber-deep on bg-surface was 3:1; text-navy is 15:1.
+          The amber signal stays on the card border, not the micro-label. */}
+      <div className="mb-2.5 h-4 text-[11px] font-bold uppercase tracking-[0.05em] text-navy">
         {featured && "Most popular"}
       </div>
       <h3 className="text-[15px] font-bold text-slate">{name}</h3>
       <div className="mb-2.5 mt-1 text-[2.2rem] font-bold text-navy">
         £{price}
-        <span className="text-sm font-medium text-slate-2">/mo</span>
+        {/* 134 — text-slate-2 on white was 3.11:1; text-slate hits 5.93:1. */}
+        <span className="text-sm font-medium text-slate">/mo</span>
       </div>
       <p className="mb-6 text-sm leading-relaxed text-slate">{tagline}</p>
       <ul className="mb-8 flex flex-col gap-2.5">
