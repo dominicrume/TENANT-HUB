@@ -40,10 +40,19 @@ jobs:
         
       - name: Lint
         run: pnpm lint
-        
+
       - name: Typecheck
         run: pnpm typecheck
-        
+
+      # The Lighthouse floor (memory: lighthouse-standard.md) — this check
+      # runs before the general test suite so a regression against the 100-
+      # across-every-category standard shows up in GitHub as a dedicated
+      # red cross titled "Lighthouse standard (locked)", not buried in
+      # "Test". Removing a security header, breaking robots.txt syntax or
+      # dropping llms.txt / ai-catalog.json all trip it. Never relax or skip.
+      - name: Lighthouse standard (locked)
+        run: pnpm --filter web test -- --run src/__tests__/lighthouse-invariants.test.ts
+
       - name: Test
         run: pnpm test
         

@@ -93,3 +93,23 @@ H8. Resilient UI — background refreshes never blank a populated list
 - Never use generic Tailwind colour names in branded components
 - Never hand-type a type that could be z.infer<typeof SomeSchema>
 - Never store intake machine state in localStorage or sessionStorage
+- Never drop the Lighthouse floor — see below
+
+## The Lighthouse Floor (never drop)
+app.mattysplace.org.uk holds ~100 across Performance / Accessibility / Best
+Practices / SEO / Agentic Browsing. This is the public face of the product;
+it never slides. Enforcement:
+- `apps/web/src/__tests__/lighthouse-invariants.test.ts` asserts the 7
+  invariants that produce the score (security headers present, CSP includes
+  the clauses Lighthouse audits, robots syntax valid, sitemap complete,
+  llms.txt + ai-catalog.json shape correct).
+- `.github/workflows/ci.yml` runs that test as its own named step
+  "Lighthouse standard (locked)" on every push + PR.
+- When you touch `apps/web/next.config.js`, `apps/web/src/app/robots.ts`,
+  `apps/web/src/app/sitemap.ts`, `apps/web/src/app/page.tsx`,
+  `apps/web/src/app/llms.txt/*`, `apps/web/src/app/ai-catalog.json/*`,
+  `apps/web/src/app/layout.tsx` or `apps/web/src/app/globals.css`, re-run
+  the invariants test and, after deploy, re-run Lighthouse in incognito.
+- CSP currently uses `'unsafe-inline' 'unsafe-eval'` for script-src because
+  Next hydration requires it. A nonce-based CSP is the next rung — do not
+  weaken the existing one when you do it.
