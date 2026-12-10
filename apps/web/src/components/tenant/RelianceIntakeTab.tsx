@@ -500,33 +500,64 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
       {/* STEP 4: CONSENTS */}
       {step === "consents" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          <ConsentBox 
-            title="BCC Housing Benefit Consent (CRITICAL)" 
-            description="I give full consent to Birmingham City Council to check internally with DWP for benefits and discuss all matters relating to my Housing Benefit with Reliance Social Housing CIC."
+          <ConsentBox
+            title="Data Protection & Confidentiality (Service User Consent Form, page 7)"
+            description="GDPR-aligned consent for Reliance to hold and process your personal information to deliver supported-housing services."
+            fullStatement={`I understand that Reliance Social Housing CIC will collect, store and process personal information about me (including my name, date of birth, National Insurance number, contact details, next-of-kin contacts, benefits status, support needs, and records of support sessions and incidents) so that they can:
+• provide my accommodation and the support service I have agreed to receive;
+• meet their legal and regulatory obligations as a supported-housing provider;
+• communicate on my behalf with Housing Benefit, the DWP, my GP, my probation officer, social services and any other agency involved in my care — but only where this is necessary for my support and I have agreed to it in advance;
+• keep me and the people around me safe.
+
+I understand that my information will be kept securely and only shared with people who need it to deliver my support, and that I can ask to see what is held about me or ask for it to be corrected at any time.
+
+By signing below, I confirm that I have read and understood the above, and I give my consent on the terms set out.`}
+            tenantName={tenant?.full_name}
+            signedBy={data.consents.data_protection_signed_by}
+            date={data.consents.data_protection_date}
+            onChange={(sign: string, dt: string) => { handleConsentChange("data_protection_signed_by", sign); handleConsentChange("data_protection_date", dt); }}
+          />
+          <ConsentBox
+            title="BCC Housing Benefit Consent (CRITICAL)"
+            description="Birmingham City Council need written consent to discuss your Housing Benefit with Reliance and to check internally with DWP."
+            fullStatement={`I give my full consent to Birmingham City Council to:
+• check internally with the Department for Work and Pensions (DWP) about any benefits I am entitled to or claiming; and
+• discuss all matters relating to my Housing Benefit claim with Reliance Social Housing CIC, including any decisions, payments, suspensions or overpayments.
+
+I understand that without this consent Reliance cannot chase payments on my behalf, and my rent may fall into arrears while issues are sorted out.`}
+            tenantName={tenant?.full_name}
             signedBy={data.consents.bcc_housing_benefit_consent_signed_by}
             date={data.consents.bcc_housing_benefit_consent_date}
             onChange={(sign: string, dt: string) => { handleConsentChange("bcc_housing_benefit_consent_signed_by", sign); handleConsentChange("bcc_housing_benefit_consent_date", dt); }}
             critical
           />
-          <ConsentBox 
-            title="Data Protection & Confidentiality" 
-            description="I give consent to Reliance Social Housing CIC to hold and process personal information to perform the functions of the company."
-            signedBy={data.consents.data_protection_signed_by}
-            date={data.consents.data_protection_date}
-            onChange={(sign: string, dt: string) => { handleConsentChange("data_protection_signed_by", sign); handleConsentChange("data_protection_date", dt); }}
-          />
-          <ConsentBox 
-            title="Service Charge Agreement" 
-            description="I agree to pay my service charge amount so I am entitled to my support and utilities."
+          <ConsentBox
+            title="Service Charge Agreement"
+            description="The weekly service charge covers support, utilities and shared facilities."
+            fullStatement={`I agree to pay the service charge shown below each week for as long as I live in the accommodation provided by Reliance Social Housing CIC.
+
+I understand that:
+• the service charge covers my support service, utilities and shared facilities (not my rent, which is covered by Housing Benefit);
+• non-payment may put my place at risk;
+• the amount may be reviewed, and any change will be notified to me in writing before it takes effect.`}
+            tenantName={tenant?.full_name}
             amount={data.consents.service_charge_amount || "25.00"}
             onAmountChange={(amt: string) => handleConsentChange("service_charge_amount", amt)}
             signedBy={data.consents.service_charge_agreement_signed_by}
             date={data.consents.service_charge_agreement_date}
             onChange={(sign: string, dt: string) => { handleConsentChange("service_charge_agreement_signed_by", sign); handleConsentChange("service_charge_agreement_date", dt); }}
           />
-          <ConsentBox 
-            title="Fire Evacuation Policy" 
-            description="I understand the policy and acknowledge the fire procedure."
+          <ConsentBox
+            title="Fire Evacuation Policy"
+            description="You must know what to do if the fire alarm sounds — and acknowledge the procedure in writing."
+            fullStatement={`I confirm that I have been shown and have understood the fire evacuation procedure for my accommodation, including:
+• where the fire exits are;
+• where the designated assembly point is;
+• that I must leave the building immediately when the alarm sounds, without stopping to collect belongings;
+• that I must not re-enter the building until a member of Reliance staff or the fire service tells me it is safe to do so.
+
+I understand that keeping to this procedure is a condition of my occupancy.`}
+            tenantName={tenant?.full_name}
             signedBy={data.consents.fire_evacuation_signed_by}
             date={data.consents.fire_evacuation_date}
             onChange={(sign: string, dt: string) => { handleConsentChange("fire_evacuation_signed_by", sign); handleConsentChange("fire_evacuation_date", dt); }}
@@ -625,30 +656,80 @@ function ReadOnly({ label, value, fullWidth }: { label: string; value: string | 
   );
 }
 
-function ConsentBox({ title, description, amount, onAmountChange, signedBy, date, onChange, critical }: any) {
+// 140 — Rume, 2026-12-10: "the whole 'I consent' type of agreement
+// communication before they sign. There should also be a space for name and
+// a space for date." The old box showed only a one-line description and a
+// signature pad; the tenant's name wasn't a labelled field, the date wasn't
+// a visible field, and the full statement the tenant reads before signing
+// had nowhere to live. Now:
+//   · Full statement text block (bordered, scannable) renders the agreement
+//     the tenant must read. Falls back to `description` if `fullStatement`
+//     isn't supplied yet — real Reliance legal wording slots in per-consent
+//     as we get it, no code change.
+//   · Name is a read-only tile pulled LIVE from the tenant record (same rule
+//     as the Missing Person step in 138). Never retyped.
+//   · Date is a read-only tile that auto-stamps the moment the signature is
+//     captured. Visible proof of when consent was given.
+//   · Signature pad unchanged — DigitalSignaturePad, data-URL PNG.
+function ConsentBox({
+  title,
+  description,
+  fullStatement,
+  amount,
+  onAmountChange,
+  signedBy,
+  date,
+  onChange,
+  critical,
+  tenantName,
+}: any) {
   return (
     <div style={{ background: critical ? "#FEF2F2" : "#F8FAFC", border: `1px solid ${critical ? "#FCA5A5" : "#E2E8F0"}`, borderRadius: "12px", padding: "20px", breakInside: "avoid" }}>
       <h4 style={{ margin: "0 0 8px 0", color: critical ? "#991B1B" : "var(--navy)", fontSize: "14px", fontWeight: 700 }}>{title}</h4>
-      <p style={{ margin: "0 0 16px 0", fontSize: "13px", color: critical ? "#7F1D1D" : "#64748B" }}>{description}</p>
-      
+      <p style={{ margin: "0 0 14px 0", fontSize: "13px", color: critical ? "#7F1D1D" : "#64748B" }}>{description}</p>
+
+      {/* The full "I consent" statement the tenant reads before signing.
+          Bordered block so it reads as "the agreement itself", not body copy. */}
+      <div
+        style={{
+          margin: "0 0 16px 0",
+          padding: "14px 16px",
+          background: "#FFFFFF",
+          border: "1px solid #E2E8F0",
+          borderRadius: "10px",
+          fontSize: "13px",
+          lineHeight: 1.55,
+          color: "#334155",
+          whiteSpace: "pre-wrap",
+        }}
+      >
+        {fullStatement || description}
+      </div>
+
       {amount !== undefined && (
         <div style={{ marginBottom: "16px" }}>
-          <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Agreed Amount (£/week)</label>
-          <input 
-            type="number" 
-            value={amount} 
-            onChange={(e) => onAmountChange && onAmountChange(e.target.value)} 
+          <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Agreed amount (£/week)</label>
+          <input
+            type="number"
+            value={amount}
+            onChange={(e) => onAmountChange && onAmountChange(e.target.value)}
             style={{ width: "150px", padding: "10px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px" }}
           />
         </div>
       )}
 
-      <div>
-        <DigitalSignaturePad 
-          label="Client Signature (Draw below)"
-          value={signedBy}
-          onChange={(b64: string, dt: string) => onChange(b64, dt)}
-        />
+      {/* Name + Date + Signature laid out like the paper form:
+          Name and Date auto-fill, support worker only captures the signature. */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px", alignItems: "start" }}>
+        <ReadOnly label="Name" value={tenantName} />
+        <ReadOnly label="Date signed" value={date || undefined} />
+        <div style={{ gridColumn: "1 / -1" }}>
+          <DigitalSignaturePad
+            label="Client signature (draw below)"
+            value={signedBy}
+            onChange={(b64: string, dt: string) => onChange(b64, dt)}
+          />
+        </div>
       </div>
     </div>
   );
