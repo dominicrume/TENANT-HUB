@@ -136,7 +136,20 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
       
       {/* HEADER SECTION */}
       <div style={{ background: "#F8F4EF", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
-        <h3 style={{ fontSize: "16px", fontWeight: 700, color: "var(--navy)", marginBottom: "16px", textTransform: "uppercase", letterSpacing: "0.05em" }}>Support Plan Header</h3>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", gap: 12, flexWrap: "wrap" }}>
+          <h3 style={{ fontSize: "16px", fontWeight: 700, color: "var(--navy)", margin: 0, textTransform: "uppercase", letterSpacing: "0.05em" }}>Support Plan Header</h3>
+          {/* 151 — Rume, 2026-12-10: the council asks for a printable annual
+              dossier. Button opens the printable view in a new tab so staff
+              can Cmd+P / Save-as-PDF without losing their edit session. */}
+          <a
+            href={`/tenants/${tenantId}/support-plan/print`}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ padding: "8px 14px", background: "var(--navy)", color: "#fff", borderRadius: "8px", fontSize: "12.5px", fontWeight: 700, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}
+          >
+            🖨 Print the plan
+          </a>
+        </div>
         
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
           <div>
@@ -160,9 +173,15 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
 
       {/* CATEGORIES & OBJECTIVES */}
       {data.categories.map((cat, catIdx) => (
-        <div key={cat.category} style={{ border: "1px solid #EDE8E1", borderRadius: "12px", overflow: "hidden" }}>
-          <div style={{ background: "var(--navy)", padding: "16px", color: "#fff", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h4 style={{ margin: 0, fontSize: "15px", fontWeight: 700 }}>{cat.category}</h4>
+        // 151 — Rume, 2026-12-10, walking through Accessing Employment deep
+        // inside the Enjoy and Achieve category: "there's no Enjoy and
+        // Achieve here." The navy category header used to scroll out of
+        // view when expanding multiple objectives below it. Making it
+        // sticky inside the card so the category name stays visible no
+        // matter which objective you've expanded.
+        <div key={cat.category} style={{ border: "1px solid #EDE8E1", borderRadius: "12px" }}>
+          <div style={{ background: "var(--navy)", padding: "14px 16px", color: "#fff", display: "flex", justifyContent: "space-between", alignItems: "center", position: "sticky", top: 0, zIndex: 2, borderTopLeftRadius: "12px", borderTopRightRadius: "12px" }}>
+            <h4 style={{ margin: 0, fontSize: "15px", fontWeight: 700, letterSpacing: "0.02em" }}>{cat.category}</h4>
             <button 
               onClick={() => addObjective(catIdx)}
               style={{ background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", padding: "4px 10px", borderRadius: "6px", fontSize: "12px", cursor: "pointer", fontWeight: "bold" }}
