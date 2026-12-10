@@ -93,11 +93,28 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
       return;
     }
 
+    // 138 — before saving, re-sync the tenant-derived fields on the Missing
+    // Person snapshot so a later print/export of the pack has the latest
+    // name/DOB/address/NINO/mobile from the tenant record. The UI always
+    // shows LIVE (via ReadOnly) but the saved pack is a self-contained
+    // snapshot; we keep the two consistent at save time.
+    const syncedData: ReliancePack = {
+      ...data,
+      missing_person: {
+        ...data.missing_person,
+        full_name:     tenant?.full_name ?? data.missing_person.full_name,
+        dob:           toDateInput(tenant?.dob) || data.missing_person.dob,
+        nino:          tenant?.nino ?? data.missing_person.nino,
+        mobile_number: tenant?.mobile ?? data.missing_person.mobile_number,
+        address:       [tenant?.address, tenant?.postcode].filter(Boolean).join(", ") || data.missing_person.address,
+      },
+    };
+
     // Save to Forms DB
     const res = await fetch(`/api/tenants/${tenantId}/forms`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ template_id: "reliance-intake-pack", data }),
+      body: JSON.stringify({ template_id: "reliance-intake-pack", data: syncedData }),
     });
 
     // 127 / silent-save hygiene: the HB-status PATCH used to fire-and-forget;
@@ -316,14 +333,46 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
       {/* STEP 3: MISSING PERSON */}
       {step === "missing-person" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-           <div style={{ background: "#fff", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
-            <h3 style={{ margin: "0 0 16px 0", fontSize: "15px", color: "var(--navy)" }}>Physical Description</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
+          {/* 138 — Rume, 2026-12-10: "the duplication of data not automatically
+              being populated, that particular one I want us to fix it now."
+              The paper form has Full Name / Address / Mobile / DOB / NINO as
+              its first five rows. We already saved every one of those on the
+              tenant record one page back. Showing them read-only here, LIVE
+              from the tenant record (not from data.missing_person — that path
+              was duplicate-state hell: the pack snapshot and the tenant
+              could drift). The support worker never re-types what we already
+              know; they only enter what the paper form actually needs them
+              for (height, shoe size, clothing, build, marks, ethnicity). */}
+          <div style={{ background: "#F8F4EF", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Already on file</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              From the tenant record — stays in sync if you edit the tenant. Tap <a href={`/tenants/${tenantId}`} style={{ color: "var(--navy)", textDecoration: "underline" }}>Personal details</a> to change.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
+              <ReadOnly label="Full name" value={tenant?.full_name} />
+              <ReadOnly label="Date of birth" value={toDateInput(tenant?.dob)} />
+              <ReadOnly label="NINO" value={tenant?.nino} />
+              <ReadOnly label="Mobile" value={tenant?.mobile} />
+              <ReadOnly label="Address" value={[tenant?.address, tenant?.postcode].filter(Boolean).join(", ") || undefined} fullWidth />
+            </div>
+          </div>
+
+          <div style={{ background: "#fff", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Physical description</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              The missing-person-specific fields. Height in feet/inches is fine (e.g. 5&apos;5&quot;). Shoe size in UK sizing.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
               <TextInput label="Height" value={data.missing_person.height} onChange={(v: string) => handleMissingChange("height", v)} />
-              <TextInput label="Build" value={data.missing_person.build} onChange={(v: string) => handleMissingChange("build", v)} />
-              <TextInput label="Hair Color" value={data.missing_person.hair_color} onChange={(v: string) => handleMissingChange("hair_color", v)} />
-              <TextInput label="Eye Color" value={data.missing_person.eye_color} onChange={(v: string) => handleMissingChange("eye_color", v)} />
-              <TextInput label="Distinguishing Marks (Tattoos/Birthmarks)" value={data.missing_person.distinguishing_marks} onChange={(v: string) => handleMissingChange("distinguishing_marks", v)} />
+              <TextInput label="Shoe size (UK)" value={data.missing_person.shoe_size} onChange={(v: string) => handleMissingChange("shoe_size", v)} />
+              <TextInput label="Clothing size" value={data.missing_person.clothing_size} onChange={(v: string) => handleMissingChange("clothing_size", v)} />
+              <TextInput label="Build (small / medium / large)" value={data.missing_person.build} onChange={(v: string) => handleMissingChange("build", v)} />
+              <TextInput label="Hair colour" value={data.missing_person.hair_color} onChange={(v: string) => handleMissingChange("hair_color", v)} />
+              <TextInput label="Eye colour" value={data.missing_person.eye_color} onChange={(v: string) => handleMissingChange("eye_color", v)} />
+              <TextInput label="Ethnicity" value={data.missing_person.ethnicity} onChange={(v: string) => handleMissingChange("ethnicity", v)} />
+              <TextInput label="Skin tone" value={data.missing_person.skin_tone} onChange={(v: string) => handleMissingChange("skin_tone", v)} />
+              <TextInput label="Distinguishing marks (tattoos / birthmarks)" value={data.missing_person.distinguishing_marks} onChange={(v: string) => handleMissingChange("distinguishing_marks", v)} />
+              <TextInput label="Employment / college details" value={data.missing_person.employment_details} onChange={(v: string) => handleMissingChange("employment_details", v)} />
             </div>
           </div>
 
@@ -449,12 +498,38 @@ function TextInput({ label, value, onChange, type = "text" }: any) {
   return (
     <div>
       <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>{label}</label>
-      <input 
-        type={type} 
-        value={value || ""} 
-        onChange={(e) => onChange(e.target.value)} 
+      <input
+        type={type}
+        value={value || ""}
+        onChange={(e) => onChange(e.target.value)}
         style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box" }}
       />
+    </div>
+  );
+}
+
+// 138 — read-only field that pulls LIVE from the canonical tenant record,
+// never from a form snapshot. A dash renders when the field is blank so a
+// support worker sees the gap and knows to go edit the tenant page.
+function ReadOnly({ label, value, fullWidth }: { label: string; value: string | null | undefined; fullWidth?: boolean }) {
+  return (
+    <div style={{ gridColumn: fullWidth ? "1 / -1" : undefined, minWidth: 0 }}>
+      <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>{label}</label>
+      <div
+        style={{
+          padding: "10px",
+          borderRadius: "8px",
+          border: "1px dashed #D9D2C7",
+          background: "#FFFFFF",
+          fontSize: "13px",
+          color: value ? "var(--navy)" : "#7A8499",
+          minHeight: "38px",
+          boxSizing: "border-box",
+          wordBreak: "break-word",
+        }}
+      >
+        {value || "— not on the tenant record yet"}
+      </div>
     </div>
   );
 }
