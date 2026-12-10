@@ -376,31 +376,122 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
             </div>
           </div>
 
+          {/* 139 — fields from the paper form's continuation page that the
+              UI never had a home for: vehicle, potential risk, next-of-kin
+              address, other contacts, and the client signature + date. Paper
+              form is now 1-to-1 with the on-screen pack. */}
+          <div style={{ background: "#fff", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Risk &amp; vehicle</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              Anything that would help the police locate them quickly if they went missing.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "12px" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Potential risk factors</label>
+                <textarea
+                  value={data.missing_person.potential_risk || ""}
+                  onChange={(e) => handleMissingChange("potential_risk", e.target.value)}
+                  rows={3}
+                  placeholder="e.g. drugs misuse, anxiety, unemployed, no family support"
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Vehicle details (if any)</label>
+                <textarea
+                  value={data.missing_person.vehicle_details || ""}
+                  onChange={(e) => handleMissingChange("vehicle_details", e.target.value)}
+                  rows={2}
+                  placeholder="Car / bike / scooter — colour, make, registration if known"
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+            </div>
+          </div>
+
           <div style={{ background: "#F8F4EF", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
-            <h3 style={{ margin: "0 0 16px 0", fontSize: "15px", color: "var(--navy)" }}>Next of Kin / Contacts</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
+            <h3 style={{ margin: "0 0 16px 0", fontSize: "15px", color: "var(--navy)" }}>Next of kin &amp; contacts</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
               <TextInput label="Name" value={data.missing_person.next_of_kin_name} onChange={(v: string) => handleMissingChange("next_of_kin_name", v)} />
               <TextInput label="Relationship" value={data.missing_person.next_of_kin_relationship} onChange={(v: string) => handleMissingChange("next_of_kin_relationship", v)} />
-              
-              <div>
-                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Contact Number</label>
+
+              <div style={{ minWidth: 0 }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Contact number</label>
                 <div style={{ display: "flex", gap: "8px" }}>
-                  <input 
-                    type="text" 
-                    value={data.missing_person.next_of_kin_contact || ""} 
-                    onChange={(e) => handleMissingChange("next_of_kin_contact", e.target.value)} 
-                    style={{ flex: 1, padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box" }}
+                  <input
+                    type="text"
+                    value={data.missing_person.next_of_kin_contact || ""}
+                    onChange={(e) => handleMissingChange("next_of_kin_contact", e.target.value)}
+                    style={{ flex: 1, minWidth: 0, padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box" }}
                   />
-                  <button 
+                  <button
                     onClick={notifyNextOfKin}
-                    style={{ padding: "0 16px", background: "var(--navy)", color: "#fff", border: "none", borderRadius: "8px", fontSize: "12px", fontWeight: 700, cursor: "pointer" }}
+                    style={{ padding: "0 16px", background: "var(--navy)", color: "#fff", border: "none", borderRadius: "8px", fontSize: "12px", fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}
                   >
                     Notify via SMS
                   </button>
                 </div>
               </div>
 
-              <TextInput label="Likely Destinations" value={data.missing_person.likely_destinations} onChange={(v: string) => handleMissingChange("likely_destinations", v)} />
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Next-of-kin address</label>
+                <textarea
+                  value={data.missing_person.next_of_kin_address || ""}
+                  onChange={(e) => handleMissingChange("next_of_kin_address", e.target.value)}
+                  rows={2}
+                  placeholder="Full address of the next of kin — the one to visit if they can't be reached by phone"
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Any other relevant contacts</label>
+                <textarea
+                  value={data.missing_person.other_contacts || ""}
+                  onChange={(e) => handleMissingChange("other_contacts", e.target.value)}
+                  rows={2}
+                  placeholder="Friends, probation officer, social worker, employer — name + phone, one per line"
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Likely destinations</label>
+                <textarea
+                  value={data.missing_person.likely_destinations || ""}
+                  onChange={(e) => handleMissingChange("likely_destinations", e.target.value)}
+                  rows={2}
+                  placeholder="Places they might go if they walked out — mosque, a particular park, a friend's house in another city"
+                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 139 — client sign-off at the bottom of the paper form.
+              Name is read-only from the tenant (never retyped); the signature
+              uses the existing DigitalSignaturePad so it lands as a data-URL
+              PNG; date auto-stamps when the signature is captured. */}
+          <div style={{ background: "#fff", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
+            <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Tenant sign-off</h3>
+            <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
+              Reliance requires the client to sign and date this form. Date stamps the moment they sign.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "16px", alignItems: "start" }}>
+              <ReadOnly label="Name" value={tenant?.full_name} />
+              <ReadOnly label="Date signed" value={data.missing_person.signed_date || undefined} />
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Signature</label>
+                <DigitalSignaturePad
+                  value={data.missing_person.signed_by || ""}
+                  onChange={(dataUrl: string) => {
+                    handleMissingChange("signed_by", dataUrl);
+                    if (dataUrl && !data.missing_person.signed_date) {
+                      handleMissingChange("signed_date", new Date().toISOString().slice(0, 10));
+                    }
+                  }}
+                />
+              </div>
             </div>
           </div>
         </div>
