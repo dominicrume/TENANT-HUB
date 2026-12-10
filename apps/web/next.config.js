@@ -60,6 +60,11 @@ const nextConfig = {
       "font-src 'self' data: https://fonts.gstatic.com",
       "img-src 'self' data: blob: https:",
       "connect-src 'self' https: wss:",
+      // 143 — PWA service worker lives at /sw.js (same origin). Allow it
+      // explicitly so some stricter browsers (Chrome treats worker-src with
+      // precedence over script-src when present) accept the register() call.
+      "worker-src 'self' blob:",
+      "manifest-src 'self'",
       "frame-ancestors 'none'",
       "form-action 'self'",
       "base-uri 'self'",

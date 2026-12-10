@@ -3,6 +3,7 @@ import { Sora, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
 import { Analytics } from "@vercel/analytics/react";
+import { PwaSW } from "../components/PwaSW";
 
 // Loaded via next/font (self-hosted at build time, preloaded, no render-
 // blocking request) rather than the old globals.css `@import url(fonts
@@ -28,7 +29,21 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title:       "Matty's Place",
   description: "Housing benefit chased, rent reconciled, certificates watched, repairs triaged. Checked every day, so you only see the decisions that need a person.",
-  icons: { icon: "/icon.svg" },
+  // 143 — the PWA manifest lives at app/manifest.ts (served as /manifest.webmanifest).
+  // Icon + apple-touch-icon must both be present for Chrome install-to-home-screen
+  // AND iOS Safari Add-to-Home-Screen to work; iOS specifically ignores the manifest
+  // and reads the apple-touch-icon link from the document head.
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon:  "/icon.svg",
+    apple: "/icon-maskable.svg",
+  },
+  appleWebApp: {
+    capable:         true,
+    title:           "Matty's Place",
+    statusBarStyle:  "default",
+    startupImage:    [],
+  },
   openGraph: {
     title: "Matty's Place: Tenant Hub",
     description: "Supported housing, run by an operations console.",
@@ -62,6 +77,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Providers>
           {children}
           <Analytics />
+          {/* 143 — PWA service-worker registration. See PwaSW.tsx for why
+              the SW is deliberately pass-through. */}
+          <PwaSW />
         </Providers>
       </body>
     </html>
