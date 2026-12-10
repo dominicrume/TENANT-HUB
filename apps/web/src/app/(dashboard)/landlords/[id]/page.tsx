@@ -191,11 +191,36 @@ export default function LandlordPage() {
             </div>
           </form>
         ) : (
-          <div className="li" style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
-            <div><span className="lbl">Name</span><div>{landlord.name}</div></div>
-            <div><span className="lbl">Contact email</span><div>{landlord.contact_email || <span className="muted">Not on file — document requests can&apos;t be emailed</span>}</div></div>
-            <div><span className="lbl">Contact phone</span><div>{landlord.contact_phone || <span className="muted">Not on file</span>}</div></div>
-            <div style={{ gridColumn: "1 / -1" }}><span className="lbl">Notes</span><div style={{ whiteSpace: "pre-wrap" }}>{landlord.notes || <span className="muted">None yet</span>}</div></div>
+          // 137 — email + phone used to overlap (screenshot 2026-12-10: the
+          // "k" in .uk sat on top of the leading "0" of the phone). Two
+          // things fixed:
+          //   · minmax bumped from 200→260 so info@reliancehousing.co.uk
+          //     fits in a column without clipping its grid cell.
+          //   · every value div has `minWidth: 0` + wordBreak so if it DOES
+          //     wrap narrow, it breaks inside the cell instead of pushing
+          //     past the neighbour. `minWidth: 0` is the grid child escape
+          //     hatch — without it, children refuse to shrink below their
+          //     intrinsic width and the row overflows.
+          // Email is a mailto: and phone a tel: — one tap to act.
+          <div className="li" style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
+            <div style={{ minWidth: 0 }}><span className="lbl">Name</span><div style={{ wordBreak: "break-word" }}>{landlord.name}</div></div>
+            <div style={{ minWidth: 0 }}>
+              <span className="lbl">Contact email</span>
+              <div style={{ wordBreak: "break-word", overflowWrap: "anywhere" }}>
+                {landlord.contact_email
+                  ? <a href={`mailto:${landlord.contact_email}`} style={{ color: "var(--navy)" }}>{landlord.contact_email}</a>
+                  : <span className="muted">Not on file — document requests can&apos;t be emailed</span>}
+              </div>
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <span className="lbl">Contact phone</span>
+              <div style={{ wordBreak: "break-word" }}>
+                {landlord.contact_phone
+                  ? <a href={`tel:${landlord.contact_phone.replace(/\s+/g, "")}`} style={{ color: "var(--navy)" }}>{landlord.contact_phone}</a>
+                  : <span className="muted">Not on file</span>}
+              </div>
+            </div>
+            <div style={{ gridColumn: "1 / -1", minWidth: 0 }}><span className="lbl">Notes</span><div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{landlord.notes || <span className="muted">None yet</span>}</div></div>
           </div>
         )}
       </section>
