@@ -294,7 +294,27 @@ export default function TenantDetailPage() {
             }}
           />
           <div style={{ flex: 1 }}>
-            <LetterheadBlock roomNumber={tenant?.room_number} date={tenant?.full_name} />
+            {/* 148 — Rume 2026-12-10: "whenever it's the room numbers it's
+                not dynamic." Header used to read tenants.room_number (a
+                legacy free-text cache nobody kept in sync) which made it
+                disagree with the "Not housed yet" banner below — classic
+                H3 split-brain. Deriving from the _housing summary (from
+                /api/tenants/[id], 119) which joins through the active
+                tenancy → unit → property so it can never lie: when the
+                tenant isn't housed, no room line renders at all. */}
+            <LetterheadBlock
+              roomNumber={
+                (tenant as { _housing?: { is_housed?: boolean; unit_reference?: string | null; property_name?: string | null } } | undefined)?._housing?.is_housed
+                  ? [
+                      (tenant as { _housing?: { unit_reference?: string | null } })._housing?.unit_reference,
+                      (tenant as { _housing?: { property_name?: string | null } })._housing?.property_name,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || undefined
+                  : undefined
+              }
+              date={tenant?.full_name}
+            />
           </div>
         </div>
 
