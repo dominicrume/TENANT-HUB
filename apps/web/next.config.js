@@ -42,6 +42,17 @@ const nextConfig = {
     // imports @vercel/analytics/react). Allow it explicitly so the CSP
     // doesn't throw a visible violation in the browser console — Lighthouse
     // dings "Browser errors were logged to the console" under Best Practices.
+    //
+    // NB on Trusted Types (134 → 136): 134 shipped `require-trusted-types-for
+    // 'script'` which crashed the live site — Vercel Analytics (and other
+    // Next-emitted scripts) assign script.src without a TrustedScriptURL
+    // policy, so the directive turned every landing load into
+    // "Failed to set the 'src' property on 'HTMLScriptElement': This document
+    // requires 'TrustedScriptURL' assignment." Removed in 136. Enabling
+    // Trusted Types needs a `window.trustedTypes.createPolicy("default", …)`
+    // shim applied before any Next script loads, plus policy names for
+    // Vercel Analytics — a separate piece of work. Site-working beats one
+    // Lighthouse point.
     const csp = [
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://va.vercel-scripts.com",
@@ -53,7 +64,6 @@ const nextConfig = {
       "form-action 'self'",
       "base-uri 'self'",
       "object-src 'none'",
-      "require-trusted-types-for 'script'",
       "upgrade-insecure-requests",
     ].join("; ");
     return [

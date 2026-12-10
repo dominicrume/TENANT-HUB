@@ -35,19 +35,25 @@ describe("Lighthouse invariants — Best Practices headers", () => {
     }
   });
 
-  it("CSP includes the clauses Lighthouse specifically audits", async () => {
+  it("CSP includes the clauses Lighthouse audits AND stays runnable", async () => {
     const config = nextConfig as { headers?: () => Promise<Array<{ source: string; headers: Array<{ key: string; value: string }> }>> };
     const groups = await config.headers!();
     const csp = groups.find((g) => g.source === "/:path*")!.headers.find((h) => h.key.toLowerCase() === "content-security-policy")!.value;
+    // Must be present — these are safe and Lighthouse-audited.
     for (const clause of [
       "object-src 'none'",
       "frame-ancestors 'none'",
       "base-uri 'self'",
-      "require-trusted-types-for 'script'",
       "upgrade-insecure-requests",
     ]) {
       expect(csp, `CSP missing: ${clause}`).toContain(clause);
     }
+    // Must NOT be present — require-trusted-types-for 'script' crashed the
+    // live site in 134 (Vercel Analytics + Next hydration both assign
+    // script.src without a TrustedScriptURL policy). Enabling it needs a
+    // createPolicy("default", …) shim first; until then this stays off.
+    // Memory: lighthouse-standard.md.
+    expect(csp, "require-trusted-types-for crashes the live site — see 136").not.toContain("require-trusted-types-for");
   });
 
   it("strips the X-Powered-By fingerprint", () => {

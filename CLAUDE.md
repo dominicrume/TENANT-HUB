@@ -113,3 +113,11 @@ it never slides. Enforcement:
 - CSP currently uses `'unsafe-inline' 'unsafe-eval'` for script-src because
   Next hydration requires it. A nonce-based CSP is the next rung — do not
   weaken the existing one when you do it.
+- `require-trusted-types-for 'script'` is deliberately OFF. 134 shipped it
+  and the live site crashed on load ("Failed to set the 'src' property on
+  'HTMLScriptElement': This document requires 'TrustedScriptURL'
+  assignment") — Vercel Analytics and Next both assign script.src without
+  a policy. Enabling it needs a `window.trustedTypes.createPolicy("default",
+  …)` shim placed before any Next script runs, plus named policies for
+  every third-party script. Site-working outranks the Lighthouse point;
+  the invariants test asserts the directive stays OUT.
