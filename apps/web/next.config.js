@@ -80,7 +80,17 @@ const nextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
-          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(self)" },
+          // 146 — the previous value `camera=(), microphone=()` locked the
+          // browser out EVEN FOR THE SITE ITSELF: an empty allowlist means
+          // no origin, not "no third-party". Rume hit this trying to snap a
+          // tenant photo for the Missing Person form — the CameraCapture
+          // component opened, then showed "Camera access was blocked." The
+          // fix: allow `self` so the app can request camera/microphone on
+          // its own pages (tenant photo, voice intake transcription), while
+          // any iframe embed (there are none; frame-ancestors is 'none') is
+          // still denied by the same directive. geolocation + payment stay
+          // locked down since nothing in the app needs them.
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(), payment=(self)" },
           { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
           { key: "Cross-Origin-Resource-Policy", value: "same-site" },
         ],
