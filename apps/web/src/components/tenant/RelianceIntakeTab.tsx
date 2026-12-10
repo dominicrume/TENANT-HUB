@@ -368,9 +368,18 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
           <div style={{ background: "#F8F4EF", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
             <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Already on file</h3>
             <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
-              From the tenant record — stays in sync if you edit the tenant. Tap <a href={`/tenants/${tenantId}`} style={{ color: "var(--navy)", textDecoration: "underline" }}>Personal details</a> to change.
+              From the tenant record — stays in sync if you edit the tenant. Tap <a href={`/tenants/${tenantId}`} style={{ color: "var(--navy)", textDecoration: "underline" }}>Personal details</a> to change or add the photo.
             </p>
+            {/* 145 — Rume, 2026-12-10, mid-end-to-end test: "we need to understand
+                if that first page is sending data to the second, third, fourth,
+                fifth." The photo was the one tenant-record field not yet flowing
+                through to this panel. It's especially important on a Missing
+                Persons form — the whole point of the form is "if they go
+                missing, here's what they look like." Rendered as a sixth tile:
+                live from /api/tenants/[id]/photo if set, dashed placeholder
+                with an inline link back to Personal details if not. */}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
+              <PhotoTile tenantId={tenantId} hasPhoto={Boolean((tenant as { photo_url?: string | null } | undefined)?.photo_url)} />
               <ReadOnly label="Full name" value={tenant?.full_name} />
               <ReadOnly label="Date of birth" value={toDateInput(tenant?.dob)} />
               <ReadOnly label="NINO" value={tenant?.nino} />
@@ -648,6 +657,54 @@ function TextInput({ label, value, onChange, type = "text" }: any) {
         onChange={(e) => onChange(e.target.value)}
         style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #D9D2C7", fontSize: "13px", boxSizing: "border-box" }}
       />
+    </div>
+  );
+}
+
+// 145 — photo tile for the "Already on file" panel. Uses an unoptimised
+// img (not next/image) because the /api/tenants/[id]/photo route serves
+// authenticated bytes and we want the browser's credentials attached. The
+// dashed empty state matches ReadOnly so the two feel like one grid.
+function PhotoTile({ tenantId, hasPhoto }: { tenantId: string; hasPhoto: boolean }) {
+  return (
+    <div style={{ gridRow: "span 2", minWidth: 0 }}>
+      <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "6px" }}>Photo</label>
+      {hasPhoto ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={`/api/tenants/${tenantId}/photo`}
+          alt="Tenant photo"
+          style={{
+            width: "100%",
+            maxWidth: 160,
+            aspectRatio: "1 / 1",
+            objectFit: "cover",
+            borderRadius: 12,
+            border: "1px solid #D9D2C7",
+            background: "#FFFFFF",
+            display: "block",
+          }}
+        />
+      ) : (
+        <div
+          style={{
+            maxWidth: 160,
+            aspectRatio: "1 / 1",
+            borderRadius: 12,
+            border: "1px dashed #D9D2C7",
+            background: "#FFFFFF",
+            color: "#7A8499",
+            fontSize: 12,
+            display: "grid",
+            placeItems: "center",
+            textAlign: "center",
+            padding: 12,
+            lineHeight: 1.35,
+          }}
+        >
+          No photo yet — add one on <a href={`/tenants/${tenantId}`} style={{ color: "var(--navy)", textDecoration: "underline" }}>Personal details</a>
+        </div>
+      )}
     </div>
   );
 }
