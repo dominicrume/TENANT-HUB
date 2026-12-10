@@ -33,6 +33,73 @@ export const PATCH = withRouteHandler({ resource: "tenants", action: "update" },
     if (body && "assigned_to" in body) record["assigned_to"] = body.assigned_to?.trim() || null;
     if (typeof body?.status === "string" && ["confirmed", "unconfirmed", "cancelled"].includes(body.status)) record["status"] = body.status;
     const { data } = await writeWithAudit({ table: "diary_entries", record, action: "UPDATE", org_id: auth.actor.org_id, ...auth.actor });
+
+    // 142 — Diary → Session auto-create. When a diary entry is ticked done
+    // and it's a tenant meeting with no linked session yet, write a matching
+    // sessions row (notes = title + notes if present), back-link both sides
+    // so the pair stays connected. Rume, 2026-12-10: "dynamic sync of
+    // appointments with the diary sessions."
+    try {
+      const entry = data as {
+        id: string;
+        kind: string | null;
+        tenant_id: string | null;
+        starts_at: string | null;
+        ends_at: string | null;
+        done_at: string | null;
+        session_id: string | null;
+        title: string | null;
+        notes: string | null;
+      };
+      const justTickedDone = body?.done === true;
+      if (
+        justTickedDone &&
+        entry.tenant_id &&
+        entry.kind === "meeting" &&
+        !entry.session_id &&
+        entry.starts_at
+      ) {
+        const sessionDate = entry.starts_at.slice(0, 10);
+        const durationMinutes = entry.ends_at
+          ? Math.max(5, Math.round((Date.parse(entry.ends_at) - Date.parse(entry.starts_at)) / 60000))
+          : 60;
+        const notes = [entry.title, entry.notes].filter(Boolean).join(" — ") || "Support session";
+        const { data: sessionRow } = await writeWithAudit({
+          table: "sessions",
+          record: {
+            tenant_id: entry.tenant_id,
+            session_type: "weekly",
+            session_date: sessionDate,
+            notes,
+            kind: "support_session",
+            mode: "in_person",
+            attended: true,
+            everything_ok: true,
+            duration_minutes: durationMinutes,
+            diary_entry_id: entry.id,
+            entered_by: auth.actor.user_id,
+            entered_by_name: auth.actor.user_name,
+          } as Record<string, unknown>,
+          action: "CREATE",
+          tenant_id: entry.tenant_id,
+          ...auth.actor,
+        });
+        // Back-link the session_id onto the diary entry so the pair is
+        // navigable both ways and the next PATCH skips duplicate creation.
+        const sessionId = (sessionRow as { id?: string } | null)?.id;
+        if (sessionId) {
+          await db().query(
+            "UPDATE diary_entries SET session_id = $1 WHERE id = $2 AND org_id = $3",
+            [sessionId, entry.id, auth.actor.org_id],
+          );
+          (data as { session_id?: string | null }).session_id = sessionId;
+        }
+      }
+    } catch {
+      // Best-effort: the diary tick itself succeeded. Swallow and move on;
+      // the session can be created by hand if the auto-create failed.
+    }
+
     return NextResponse.json(data);
   } catch (err) {
     return NextResponse.json({ error: toSafeErrorMessage(err) }, { status: 500 });

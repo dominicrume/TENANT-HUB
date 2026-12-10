@@ -38,6 +38,10 @@ export const SessionSchema = z.object({
   attended: z.boolean().nullable().optional(),
   everything_ok: z.boolean().nullable().optional(),
   duration_minutes: z.number().int().positive().nullable().optional(),
+  // 142 — bidirectional link to diary_entries (migration 072). Nullable:
+  // sessions created directly from the Sessions tab fill it after the sync
+  // pass; sessions auto-created from a diary tick-off fill it at insert.
+  diary_entry_id: z.string().uuid().nullable().optional(),
 });
 
 export const SessionCreateSchema = SessionSchema.omit({

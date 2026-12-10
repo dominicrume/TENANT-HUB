@@ -102,12 +102,16 @@ export async function POST(req: Request) {
       }
     }
 
-    // 126 / sync gap closure: write a 'meeting' diary entry so "it happened" is
-    // visible from the day view, not only the tenant's sessions tab. The
-    // session row IS the source of truth; the diary row is a read-through
-    // for the day grid and is intentionally best-effort — a diary insert
-    // failure must not roll back the session write (H3 — projections are
-    // derive-only: the diary is a view onto session data, nothing more).
+    // 126 / 142 — Session ↔ Diary sync. The session row IS the source of
+    // truth; the diary row is a read-through for the day grid (H3).
+    //
+    // 142 change: don't always INSERT a new diary row. First try to REUSE an
+    // open diary 'meeting' for this tenant on this date — that way a staff
+    // member who BOOKED an appointment on the diary, then logged a session,
+    // sees the one appointment tick off (done_at) and gain a link to the
+    // session, instead of two "support session" entries on the same day.
+    // Only when no open meeting is found do we create a new diary entry.
+    // Both paths back-link via sessions.diary_entry_id (migration 072).
     if (sessionId && auth.actor.org_id) {
       try {
         const kind = (parsed.data as { kind?: string }).kind ?? "support_session";
@@ -119,24 +123,67 @@ export async function POST(req: Request) {
         const label = kind === "wellbeing_check" ? "Wellbeing check" : "Support session";
         const sessionDate: string = (parsed.data as { session_date?: string }).session_date ?? new Date().toISOString().slice(0, 10);
         const duration = (parsed.data as { duration_minutes?: number }).duration_minutes ?? (kind === "wellbeing_check" ? 15 : 60);
-        const startsAt = `${sessionDate}T12:00:00Z`;
-        const endsAt = new Date(new Date(startsAt).getTime() + duration * 60_000).toISOString();
-        await writeWithAudit({
-          table: "diary_entries",
-          record: {
-            org_id: auth.actor.org_id,
-            kind: "meeting",
-            title: `${label} · ${tenantName}`,
-            starts_at: startsAt,
-            ends_at: endsAt,
+
+        // Look for an open diary 'meeting' for this tenant on this date that
+        // has no session link yet (idx_diary_open_meeting_by_tenant_date).
+        const openR = await db().query<{ id: string }>(
+          `SELECT id FROM diary_entries
+            WHERE tenant_id = $1
+              AND org_id = $2
+              AND kind = 'meeting'
+              AND session_id IS NULL
+              AND done_at IS NULL
+              AND starts_at::date = $3::date
+            ORDER BY starts_at
+            LIMIT 1`,
+          [parsed.data.tenant_id, auth.actor.org_id, sessionDate],
+        );
+        const openDiaryId = openR.rows[0]?.id ?? null;
+
+        if (openDiaryId) {
+          // Reuse: tick it done, back-link, link the session back to the
+          // diary too so both sides agree.
+          await writeWithAudit({
+            table: "diary_entries",
+            record: { id: openDiaryId, done_at: new Date().toISOString(), session_id: sessionId } as Record<string, unknown>,
+            action: "UPDATE",
             tenant_id: parsed.data.tenant_id,
-            done_at: new Date().toISOString(),
-            created_by: auth.actor.user_name || auth.actor.user_id || "system",
-          } as Record<string, unknown>,
-          action: "CREATE",
-          tenant_id: parsed.data.tenant_id,
-          ...auth.actor,
-        });
+            ...auth.actor,
+          });
+          await db().query(
+            "UPDATE sessions SET diary_entry_id = $1 WHERE id = $2",
+            [openDiaryId, sessionId],
+          );
+        } else {
+          // No matching booking — create a fresh diary entry at noon on the
+          // session date and link both ways.
+          const startsAt = `${sessionDate}T12:00:00Z`;
+          const endsAt = new Date(new Date(startsAt).getTime() + duration * 60_000).toISOString();
+          const { data: diaryRow } = await writeWithAudit({
+            table: "diary_entries",
+            record: {
+              org_id: auth.actor.org_id,
+              kind: "meeting",
+              title: `${label} · ${tenantName}`,
+              starts_at: startsAt,
+              ends_at: endsAt,
+              tenant_id: parsed.data.tenant_id,
+              done_at: new Date().toISOString(),
+              session_id: sessionId,
+              created_by: auth.actor.user_name || auth.actor.user_id || "system",
+            } as Record<string, unknown>,
+            action: "CREATE",
+            tenant_id: parsed.data.tenant_id,
+            ...auth.actor,
+          });
+          const diaryId = (diaryRow as { id?: string } | null)?.id;
+          if (diaryId) {
+            await db().query(
+              "UPDATE sessions SET diary_entry_id = $1 WHERE id = $2",
+              [diaryId, sessionId],
+            );
+          }
+        }
       } catch {
         // Best-effort: the session is already committed. Swallow and move on.
       }
