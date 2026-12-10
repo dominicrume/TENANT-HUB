@@ -29,10 +29,17 @@ export const GET = withRouteHandler({ resource: "tenants", action: "read" }, asy
   if (!tenantR.rows[0]) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
   // Support plan review_date lives inside the forms table's jsonb `data`.
+  // 144 — bug fix: tenant_forms.template_id is a UUID that FK-references
+  // form_templates(id); the human-readable "reliance-support-plan" is the
+  // form_templates.key column, not the template_id. Original query (123)
+  // compared a UUID column to that string and Postgres threw
+  // "invalid input syntax for type uuid: 'reliance-support-plan'" on every
+  // tenant page load. Joining through form_templates fixes it.
   const planR = await db().query<{ data: { review_date?: string | null } }>(
-    `SELECT data FROM tenant_forms
-      WHERE tenant_id = $1 AND template_id = 'reliance-support-plan'
-      ORDER BY updated_at DESC
+    `SELECT tf.data FROM tenant_forms tf
+       JOIN form_templates ft ON ft.id = tf.template_id
+      WHERE tf.tenant_id = $1 AND ft.key = 'reliance-support-plan'
+      ORDER BY tf.updated_at DESC
       LIMIT 1`,
     [params.id],
   );

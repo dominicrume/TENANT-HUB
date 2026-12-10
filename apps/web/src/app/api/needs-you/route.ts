@@ -64,12 +64,19 @@ export const GET = withRouteHandler({ resource: "tenants", action: "read" }, asy
         `SELECT id, shift_date FROM shift_handovers WHERE org_id = $1 AND shift_date = $2`,
         [orgId, today],
       ),
+      // 144 — bug fix: tenant_forms.template_id is a UUID (FK to
+      // form_templates.id); the string "reliance-support-plan" is the
+      // form_templates.key. The original 125 query compared UUID to string
+      // and Postgres threw "invalid input syntax for type uuid" on every
+      // /api/needs-you call — blanking the dashboard's "Needs you today"
+      // list for every signed-in user. Joining through form_templates fixes.
       db().query<ReviewRow>(
         `SELECT DISTINCT ON (tf.tenant_id) tf.tenant_id,
                 (tf.data->>'review_date')::text AS review_date
            FROM tenant_forms tf
-           JOIN tenants t ON t.id = tf.tenant_id
-          WHERE t.org_id = $1 AND tf.template_id = 'reliance-support-plan'
+           JOIN tenants t        ON t.id  = tf.tenant_id
+           JOIN form_templates ft ON ft.id = tf.template_id
+          WHERE t.org_id = $1 AND ft.key = 'reliance-support-plan'
             AND t.is_active IS NOT FALSE AND t.is_archived IS NOT TRUE${scopeReviews.sql}
           ORDER BY tf.tenant_id, tf.updated_at DESC`,
         [orgId, ...scopeReviews.params],
