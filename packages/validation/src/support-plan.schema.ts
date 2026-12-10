@@ -289,11 +289,32 @@ export const SUPPORT_PLAN_PRESETS = [
   }
 ];
 
+/**
+ * 149 — Rume, 2026-12-10: "we need a note on this one and this one and this
+ * one, separate… comment number 1, 2, 3 like that." A single goal-level
+ * comment wasn't enough — support workers write a fresh note each time they
+ * work a step with the client. Threaded per-step comments carry the actual
+ * narrative the council reads when they pay for the support service.
+ */
+export const SupportPlanStepCommentSchema = z.object({
+  /** ISO datetime when the comment was added (auto-stamped). */
+  at: z.string(),
+  /** Full name of the staff member who added it (auto-filled from the signed-in user). */
+  by: z.string(),
+  /** The comment body. */
+  text: z.string().min(1),
+});
+export type SupportPlanStepComment = z.infer<typeof SupportPlanStepCommentSchema>;
+
 export const SupportPlanStepSchema = z.object({
   description: z.string(),
   completed: z.boolean().default(false),
   completed_date: z.string().optional(),
-  signed_by: z.string().optional(), // Support worker or client name
+  /** Name of the staff member who ticked it done (not the string "Support Worker"). */
+  signed_by: z.string().optional(),
+  /** 149 — sequential notes per step, one per working visit. Nullable + default []
+   *  for back-compat with pre-149 saved plans. */
+  comments: z.array(SupportPlanStepCommentSchema).default([]).optional(),
 });
 
 export const SupportPlanObjectiveSchema = z.object({

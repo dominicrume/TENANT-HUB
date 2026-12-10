@@ -205,43 +205,44 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
                       
                       <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                         {obj.steps.map((step, stepIdx) => (
-                          <div key={stepIdx} style={{ display: "flex", alignItems: "flex-start", gap: "12px", padding: "10px", background: "#F8FAFC", borderRadius: "6px" }}>
-                            <input 
-                              type="checkbox" 
-                              checked={step.completed} 
-                              onChange={(e) => updateObjective(catIdx, objIdx, (o) => {
-                                const newSteps = [...o.steps];
-                                const step = newSteps[stepIdx];
-                                if (!step) return o;
-                                step.completed = e.target.checked;
-                                if (e.target.checked && !step.completed_date) {
-                                  step.completed_date = new Date().toISOString().slice(0, 10);
-                                  step.signed_by = "Support Worker";
-                                }
-                                return {...o, steps: newSteps};
-                              })}
-                              style={{ width: "16px", height: "16px", marginTop: "2px", cursor: "pointer" }}
-                            />
-                            <div style={{ flex: 1 }}>
-                              <input 
-                                type="text"
-                                value={step.description}
-                                onChange={(e) => updateObjective(catIdx, objIdx, (o) => {
-                                  const newSteps = [...o.steps];
-                                  const step = newSteps[stepIdx];
-                                  if (!step) return o;
-                                  step.description = e.target.value;
-                                  return {...o, steps: newSteps};
-                                })}
-                                style={{ fontSize: "13px", color: step.completed ? "#94A3B8" : "var(--navy)", textDecoration: step.completed ? "line-through" : "none", width: "100%", background: "transparent", border: "none", outline: "none" }}
-                              />
-                              {step.completed && (
-                                <div style={{ fontSize: "11px", color: "#1E7F4F", marginTop: "4px", fontWeight: 600 }}>
-                                  ✓ Completed {step.completed_date} by {step.signed_by}
-                                </div>
-                              )}
-                            </div>
-                          </div>
+                          <StepRow
+                            key={stepIdx}
+                            step={step}
+                            workerName={profile?.full_name ?? "Support Worker"}
+                            onToggle={(checked) => updateObjective(catIdx, objIdx, (o) => {
+                              const newSteps = [...o.steps];
+                              const s = newSteps[stepIdx];
+                              if (!s) return o;
+                              s.completed = checked;
+                              if (checked && !s.completed_date) {
+                                s.completed_date = new Date().toISOString().slice(0, 10);
+                                // 149 — use the actual signed-in worker's name,
+                                // not the literal string "Support Worker".
+                                s.signed_by = profile?.full_name ?? "Support Worker";
+                              }
+                              return {...o, steps: newSteps};
+                            })}
+                            onEditDescription={(text) => updateObjective(catIdx, objIdx, (o) => {
+                              const newSteps = [...o.steps];
+                              const s = newSteps[stepIdx];
+                              if (!s) return o;
+                              s.description = text;
+                              return {...o, steps: newSteps};
+                            })}
+                            onAddComment={(text) => updateObjective(catIdx, objIdx, (o) => {
+                              const newSteps = [...o.steps];
+                              const s = newSteps[stepIdx];
+                              if (!s) return o;
+                              const comments = Array.isArray(s.comments) ? [...s.comments] : [];
+                              comments.push({
+                                at: new Date().toISOString(),
+                                by: profile?.full_name ?? "Support Worker",
+                                text,
+                              });
+                              s.comments = comments;
+                              return {...o, steps: newSteps};
+                            })}
+                          />
                         ))}
                       </div>
                     </div>
@@ -324,6 +325,112 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
         )}
       </div>
 
+    </div>
+  );
+}
+
+/**
+ * 149 — per-step row with its own threaded comments. Rume, 2026-12-10:
+ * "we need a note on this one and this one and this one, separate… comment
+ * number 1, 2, 3 like that." Each tick now captures date + worker name
+ * (auto from auth, not the literal string "Support Worker"), and each step
+ * carries its own sequential comment thread with who/when/what. The
+ * goal-level "Comments / Notes" box stays for the overall narrative.
+ */
+function StepRow({
+  step,
+  workerName,
+  onToggle,
+  onEditDescription,
+  onAddComment,
+}: {
+  step: SupportPlanStep;
+  workerName: string;
+  onToggle: (checked: boolean) => void;
+  onEditDescription: (text: string) => void;
+  onAddComment: (text: string) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const comments = Array.isArray(step.comments) ? step.comments : [];
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "8px", padding: "10px", background: "#F8FAFC", borderRadius: "6px" }}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
+        <input
+          type="checkbox"
+          checked={step.completed}
+          onChange={(e) => onToggle(e.target.checked)}
+          style={{ width: "16px", height: "16px", marginTop: "2px", cursor: "pointer" }}
+        />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <input
+            type="text"
+            value={step.description}
+            onChange={(e) => onEditDescription(e.target.value)}
+            style={{
+              fontSize: "13px",
+              color: step.completed ? "#94A3B8" : "var(--navy)",
+              textDecoration: step.completed ? "line-through" : "none",
+              width: "100%",
+              background: "transparent",
+              border: "none",
+              outline: "none",
+            }}
+          />
+          {step.completed && (
+            <div style={{ fontSize: "11px", color: "#1E7F4F", marginTop: "4px", fontWeight: 600 }}>
+              ✓ Completed {step.completed_date} by {step.signed_by || workerName}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Threaded per-step comments. One line each, with "<name> · <date> — <text>" so the paper trail reads sequentially. */}
+      {comments.length > 0 && (
+        <ol style={{ margin: "4px 0 0 28px", padding: 0, fontSize: "12px", color: "var(--navy)", listStyle: "decimal" }}>
+          {comments.map((c, i) => (
+            <li key={i} style={{ marginBottom: "4px", lineHeight: 1.4 }}>
+              <span style={{ fontWeight: 600 }}>{c.by}</span>
+              <span style={{ color: "#7A8499" }}> · {c.at.slice(0, 10)}</span>
+              <span> — {c.text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {/* Add-a-note row. Stays visible even on a completed step so a quarterly review can add "revisited" comments. */}
+      <div style={{ display: "flex", gap: "8px", marginLeft: "28px" }}>
+        <input
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && draft.trim()) {
+              onAddComment(draft.trim());
+              setDraft("");
+            }
+          }}
+          placeholder={`Add a note as ${workerName} — press Enter`}
+          style={{ flex: 1, minWidth: 0, padding: "6px 10px", borderRadius: "6px", border: "1px solid #E2E8F0", fontSize: "12px", background: "#FFFFFF" }}
+        />
+        <button
+          type="button"
+          disabled={!draft.trim()}
+          onClick={() => { onAddComment(draft.trim()); setDraft(""); }}
+          style={{
+            padding: "6px 12px",
+            borderRadius: "6px",
+            border: "1px solid var(--navy)",
+            background: draft.trim() ? "var(--navy)" : "#FFFFFF",
+            color: draft.trim() ? "#FFFFFF" : "var(--navy)",
+            fontSize: "12px",
+            fontWeight: 600,
+            cursor: draft.trim() ? "pointer" : "not-allowed",
+          }}
+        >
+          Add
+        </button>
+      </div>
     </div>
   );
 }
