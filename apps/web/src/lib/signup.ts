@@ -19,6 +19,21 @@ export interface SignupSlot {
    *  dumping the user on a tab's default view. */
   subStep?: string;
   aliases?: string[];
+  /** 147 — Rume, 2026-12-10: "the dynamic nature of the form is not
+   *  coming out yet." A slot used to count as "on file" ONLY when an
+   *  uploaded document matched it by name. That meant a form the staff
+   *  member just filled digitally (Personal Details, Missing Person,
+   *  every Reliance consent) still showed "Not on file yet" on the
+   *  Sign-up pack. Each digital form that produces an on-file equivalent
+   *  now names the key check here, and the pack reflects completion
+   *  without a paper step in between. */
+  digitalKey?:
+    | "personal"             // tenant record has core fields
+    | "missing_person"       // reliance pack missing_person has signature or key fields
+    | "fire_evacuation"      // reliance pack consents.fire_evacuation signed
+    | "data_protection"      // reliance pack consents.data_protection signed
+    | "service_charge"       // reliance pack consents.service_charge_agreement signed
+    | "referral";            // reliance pack referral.date_of_assessment set
 }
 export interface SignupSection { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; title: string; slots: SignupSlot[] }
 
@@ -26,17 +41,17 @@ export const SIGNUP_SECTIONS: SignupSection[] = [
   { n: 1, title: "Sign-up forms", slots: [
     { name: "File contents" },
     { name: "Support checklist" },
-    { name: "Personal details form", form: "personal" },
+    { name: "Personal details form", form: "personal", digitalKey: "personal" },
     // 141 — Rume, 2026-12-10: "it's crazy that I'm even saying… no forms
     // attached to all these different places." 116 stubbed these because
     // the sub-steps didn't exist yet; 138/139/140 built them. Rewired now.
-    { name: "Missing persons form", form: "reliance-intake", subStep: "missing-person" },
+    { name: "Missing persons form", form: "reliance-intake", subStep: "missing-person", digitalKey: "missing_person" },
     { name: "Excluded licence agreement", pdf: true, aliases: ["licence agreement", "tenancy agreement"] },
     { name: "New extended licence agreement", pdf: true, aliases: ["extended licence"] },
     { name: "Authorisation form", pdf: true, aliases: ["authorisation letter", "authorization"] },
-    { name: "Fire evacuation form", form: "reliance-intake", subStep: "consents" },
-    { name: "Confidentiality form", form: "reliance-intake", subStep: "consents", aliases: ["confidentiality"] },
-    { name: "Weekly service charge agreement", form: "reliance-intake", subStep: "consents", aliases: ["service charge agreement"] },
+    { name: "Fire evacuation form", form: "reliance-intake", subStep: "consents", digitalKey: "fire_evacuation" },
+    { name: "Confidentiality form", form: "reliance-intake", subStep: "consents", aliases: ["confidentiality"], digitalKey: "data_protection" },
+    { name: "Weekly service charge agreement", form: "reliance-intake", subStep: "consents", aliases: ["service charge agreement"], digitalKey: "service_charge" },
     { name: "Licence key facts", pdf: true, aliases: ["key fact"] },
     { name: "NIL income form", aliases: ["nil income"] },
   ] },
@@ -44,7 +59,7 @@ export const SIGNUP_SECTIONS: SignupSection[] = [
     // 141 — Referral & initial assessment is a step inside the Reliance Intake
     // tab (step="referral"); wire it up. Risk assessment stays upload-only
     // until a digital form exists for it.
-    { name: "Referral initial assessment", form: "reliance-intake", subStep: "referral", aliases: ["initial assessment", "initial risk assessment"] },
+    { name: "Referral initial assessment", form: "reliance-intake", subStep: "referral", aliases: ["initial assessment", "initial risk assessment"], digitalKey: "referral" },
     { name: "Risk assessment" },
   ] },
   { n: 3, title: "Section 3", slots: [] },
@@ -64,6 +79,60 @@ export function slotMatches(slot: SignupSlot, docName: string): boolean {
   const n = docName.toLowerCase();
   if (n.startsWith(slot.name.toLowerCase())) return true;
   return (slot.aliases ?? []).some((a) => n.includes(a.toLowerCase()));
+}
+
+/** 147 — Does the digital form behind this slot contain enough data to
+ *  consider the slot "on file", even without a scanned upload? Keeps the
+ *  per-slot predicates in one place so they're testable and the component
+ *  only needs to pass the tenant + the Reliance pack snapshot. */
+export interface SignupDigitalCtx {
+  tenant: {
+    full_name?: string | null;
+    dob?: string | null;
+    nino?: string | null;
+    mobile?: string | null;
+    address?: string | null;
+    postcode?: string | null;
+  } | null;
+  /** reliance-intake-pack.data — raw pack JSON, nullable before first save. */
+  pack: {
+    referral?: { date_of_assessment?: string | null; first_name?: string | null } | null;
+    missing_person?: {
+      signed_by?: string | null;
+      height?: string | null;
+      next_of_kin_name?: string | null;
+    } | null;
+    consents?: {
+      data_protection_signed_by?: string | null;
+      fire_evacuation_signed_by?: string | null;
+      service_charge_agreement_signed_by?: string | null;
+    } | null;
+  } | null;
+}
+
+export function slotCompleteDigitally(slot: SignupSlot, ctx: SignupDigitalCtx): boolean {
+  if (!slot.digitalKey) return false;
+  const t = ctx.tenant;
+  const p = ctx.pack;
+  switch (slot.digitalKey) {
+    case "personal":
+      // Personal Details counts as "on file" when the core identifiers are
+      // present — what the paper Personal Details page actually captures.
+      return Boolean(t?.full_name && t?.dob);
+    case "missing_person":
+      // Signed by the tenant OR populated beyond the auto-seeded name fields.
+      return Boolean(p?.missing_person?.signed_by || p?.missing_person?.height || p?.missing_person?.next_of_kin_name);
+    case "fire_evacuation":
+      return Boolean(p?.consents?.fire_evacuation_signed_by);
+    case "data_protection":
+      return Boolean(p?.consents?.data_protection_signed_by);
+    case "service_charge":
+      return Boolean(p?.consents?.service_charge_agreement_signed_by);
+    case "referral":
+      return Boolean(p?.referral?.date_of_assessment || p?.referral?.first_name);
+    default:
+      return false;
+  }
 }
 
 export const REFERRAL_SOURCES = [
