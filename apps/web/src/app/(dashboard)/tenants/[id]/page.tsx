@@ -425,8 +425,27 @@ export default function TenantDetailPage() {
           const groupTabs = TABS.filter((t) => t.group === g.key);
           if (groupTabs.length === 0) return null;
           return (
-            <div key={g.key} style={{ display: "grid", gridTemplateColumns: "140px 1fr", alignItems: "center", gap: "16px", padding: "2px 0" }}>
-              <span style={{ fontSize: "10.5px", fontWeight: 700, color: "#7A8499", textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "right", lineHeight: 1.2 }}>
+            <div key={g.key} style={{ display: "grid", gridTemplateColumns: "160px 1fr", alignItems: "center", gap: "16px", padding: "4px 0" }}>
+              {/* 156 — Rume, 2026-12-11: "WHO THEY ARE / PAPER TRAIL / LIFE
+                  WITH US / THE MONEY should be a blue highlight. So we know
+                  that it's a sub tab to other things that can be clicked.
+                  That's a UI UX blunder." Promoting the group label from
+                  muted grey text to a navy pill — now reads as "category
+                  heading for the tabs on this row", not as another chip. */}
+              <span style={{
+                display: "inline-block",
+                justifySelf: "end",
+                fontSize: "10px",
+                fontWeight: 700,
+                color: "#F8F4EF",
+                background: "var(--navy)",
+                textTransform: "uppercase",
+                letterSpacing: "0.09em",
+                lineHeight: 1.2,
+                padding: "5px 11px",
+                borderRadius: "999px",
+                whiteSpace: "nowrap",
+              }}>
                 {g.label}
               </span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "2px" }}>
