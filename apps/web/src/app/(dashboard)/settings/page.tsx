@@ -124,6 +124,33 @@ export default function SettingsPage() {
   const [orgCount, setOrgCount] = useState(0);
   const [isPlatformOwner, setIsPlatformOwner] = useState(false);
   useEffect(() => { fetch("/api/platform/me").then((r) => (r.ok ? r.json() : null)).then((j) => setIsPlatformOwner(Boolean(j?.isPlatformOwner))).catch(() => {}); }, []);
+
+  // 160 — real email-delivery status fetched from Resend (not a hardcoded
+  // always-on banner). Only platform owners see any of this, and only
+  // when the Users tab is actually open (don't ping Resend for other tabs).
+  interface EmailDomainStatus {
+    configured: boolean;
+    verified?: boolean;
+    domain?: string | null;
+    region?: string;
+    status?: string;
+    records?: Array<{ record: string; name: string; type: string; value: string; status: string; priority?: number }>;
+    checkedAt?: string;
+    reason?: string;
+    error?: string;
+    message?: string;
+  }
+  const [emailStatus, setEmailStatus] = useState<EmailDomainStatus | null>(null);
+  const [emailStatusLoading, setEmailStatusLoading] = useState(false);
+  useEffect(() => {
+    if (!isPlatformOwner || tab !== "users") return;
+    setEmailStatusLoading(true);
+    fetch("/api/platform/email-domain-status")
+      .then((r) => (r.ok ? r.json() : r.json().then((j) => ({ ...j, error: j?.error ?? `HTTP ${r.status}` }))))
+      .then((j) => setEmailStatus(j))
+      .catch((e) => setEmailStatus({ configured: true, error: String(e?.message ?? e) }))
+      .finally(() => setEmailStatusLoading(false));
+  }, [isPlatformOwner, tab]);
   // People who asked to join via /register (migration 055). Approving issues
   // the invite email on the spot — the same path as "Invite someone" below.
   interface AccessRequest { id: string; fullName: string; email: string; phone: string | null; roleWanted: string; message: string | null; createdAt: string }
@@ -297,26 +324,65 @@ export default function SettingsPage() {
       <div style={{ flex: 1, minWidth: 280 }}>
         {tab === "users" && (
           <>
-            {isPlatformOwner && (
+            {/* 160 — Email delivery status is now driven by live Resend API,
+                not hardcoded. If Resend says verified → tiny green badge.
+                If Resend says failed / not_started / pending → the banner
+                shows the EXACT records Resend currently wants (no stale
+                eu-west-1 hardcodes) with per-record ✓/✗ so staff can see
+                exactly which DNS entry is still missing. */}
+            {isPlatformOwner && emailStatus && emailStatus.configured !== false && emailStatus.verified && (
+              <section style={{ marginBottom: 14, padding: "10px 14px", background: "rgba(46,158,107,.08)", border: "1px solid rgba(46,158,107,.28)", borderRadius: 10, display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "var(--navy)" }}>
+                <span style={{ color: "var(--live)", fontWeight: 700 }}>✓</span>
+                <span><b>Email delivery verified</b> · {emailStatus.domain}{emailStatus.region ? ` · ${emailStatus.region}` : ""}</span>
+                <span className="muted" style={{ marginLeft: "auto", fontSize: 11.5 }}>checked {emailStatus.checkedAt ? new Date(emailStatus.checkedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : ""}</span>
+              </section>
+            )}
+            {isPlatformOwner && emailStatus && emailStatus.configured === false && (
+              <section style={{ marginBottom: 14, padding: "12px 14px", background: "rgba(224,82,82,.05)", border: "1px solid rgba(224,82,82,.28)", borderRadius: 10, fontSize: 13, color: "var(--navy)" }}>
+                <b style={{ color: "var(--brick)" }}>Email delivery not configured</b>
+                <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--slate)" }}>{emailStatus.reason ?? "RESEND_API_KEY isn't set on the server. Until it is, every invite comes back here with its sign-in link so you can hand it over by hand — nobody is blocked."}</p>
+              </section>
+            )}
+            {isPlatformOwner && emailStatusLoading && !emailStatus && (
+              <section style={{ marginBottom: 14, padding: "8px 14px", borderRadius: 10, fontSize: 12.5, color: "var(--slate-2)" }}>Checking email delivery…</section>
+            )}
+            {isPlatformOwner && emailStatus && emailStatus.configured !== false && !emailStatus.verified && (
               <section className="card" style={{ marginBottom: 14, borderColor: "var(--amber)", background: "rgba(232,168,76,.05)" }}>
                 <div className="ch" style={{ background: "rgba(232,168,76,.12)", borderBottom: "1px solid rgba(232,168,76,.3)" }}>
-                  <h3>Email delivery · action needed</h3>
-                  <span className="muted" style={{ fontSize: 12 }}>until these DNS records are added, nothing automated is reaching anyone</span>
+                  <h3>Email delivery · {emailStatus.status === "pending" ? "waiting for DNS to propagate" : "action needed"}</h3>
+                  <span className="muted" style={{ fontSize: 12 }}>Resend says: <b style={{ color: emailStatus.status === "pending" ? "var(--amber-deep)" : "var(--brick)" }}>{emailStatus.status ?? "unknown"}</b> for {emailStatus.domain ?? "your domain"}{emailStatus.region ? ` (${emailStatus.region})` : ""}</span>
                 </div>
                 <div className="li" style={{ display: "grid", gap: 10, alignItems: "flex-start" }}>
-                  <p style={{ margin: 0, fontSize: 13, color: "var(--navy)" }}>Every invite, password-reset and landlord document request goes through <b>Resend</b>, which refuses to send on your behalf until the sending domain is verified. Add these three DNS records at your registrar (one-time), wait 15–60 min for propagation, and every automated email starts going through.</p>
-                  <ol style={{ margin: "4px 0 0 20px", padding: 0, fontSize: 13, color: "var(--slate)", display: "grid", gap: 8 }}>
-                    <li>Open <a href="https://resend.com/domains" target="_blank" rel="noreferrer" style={{ color: "var(--amber-deep)", fontWeight: 600 }}>resend.com/domains</a> → <b>Add Domain</b> → <code style={codeStyle}>mattysplace.org.uk</code></li>
-                    <li>Resend will show three records to add at your DNS registrar — typically:
-                      <div style={{ marginTop: 6, display: "grid", gap: 4, fontFamily: "'JetBrains Mono', monospace", fontSize: 11.5, color: "var(--navy)" }}>
-                        <div><b>TXT</b> <code style={codeStyle}>send</code> → <code style={codeStyle}>v=spf1 include:amazonses.com ~all</code></div>
-                        <div><b>MX</b> <code style={codeStyle}>send</code> → <code style={codeStyle}>feedback-smtp.eu-west-1.amazonses.com</code> (priority 10)</div>
-                        <div><b>TXT</b> <code style={codeStyle}>resend._domainkey</code> → long DKIM public key Resend shows you</div>
-                      </div>
-                    </li>
-                    <li>Resend&apos;s page shows <b>Verified</b> once DNS lands. Then every account creation, password reset and landlord document request emails for real.</li>
-                  </ol>
-                  <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--slate-2)" }}>Until then, every invite still comes back here with its sign-in link + password so you can hand it over on WhatsApp — nobody is blocked, it&apos;s just more work than it should be.</p>
+                  <p style={{ margin: 0, fontSize: 13, color: "var(--navy)" }}>
+                    {emailStatus.error ? (
+                      <><b style={{ color: "var(--brick)" }}>Couldn&apos;t reach Resend:</b> {emailStatus.error}</>
+                    ) : emailStatus.message ? (
+                      emailStatus.message
+                    ) : emailStatus.status === "pending" ? (
+                      <>DNS records look queued but Resend hasn&apos;t confirmed yet. Propagation takes 15–60 min. This page re-checks every time you open it.</>
+                    ) : (
+                      <>Resend refuses to send on your behalf until the domain is verified. The <b>exact</b> records it&apos;s looking for are listed below — add any that show <span style={{ color: "var(--brick)" }}>✗ missing</span> at your DNS registrar (NOT at Railway — Railway only hosts the app, not your domain&apos;s DNS).</>
+                    )}
+                  </p>
+                  {emailStatus.records && emailStatus.records.length > 0 && (
+                    <div style={{ display: "grid", gap: 6, fontFamily: "'JetBrains Mono', monospace", fontSize: 11.5, color: "var(--navy)", padding: 10, background: "#fff", border: "1px solid #EDE8E1", borderRadius: 8 }}>
+                      {emailStatus.records.map((r, i) => {
+                        const ok = r.status === "verified";
+                        return (
+                          <div key={i} style={{ display: "grid", gridTemplateColumns: "20px 48px 1fr", gap: 8, alignItems: "baseline" }}>
+                            <span style={{ color: ok ? "var(--live)" : "var(--brick)", fontWeight: 700 }}>{ok ? "✓" : "✗"}</span>
+                            <b>{r.type}</b>
+                            <span style={{ wordBreak: "break-all" }}>
+                              <code style={codeStyle}>{r.name}</code> → <code style={codeStyle}>{r.value}</code>{r.priority !== undefined ? ` (priority ${r.priority})` : ""}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--slate-2)" }}>
+                    Open <a href="https://resend.com/domains" target="_blank" rel="noreferrer" style={{ color: "var(--amber-deep)", fontWeight: 600 }}>resend.com/domains</a> to re-trigger verification once DNS is in place. Until the domain is verified, every invite still comes back here with its sign-in link + password so you can hand it over on WhatsApp — nobody is blocked, it&apos;s just more work than it should be.
+                  </p>
                 </div>
               </section>
             )}
@@ -482,13 +548,38 @@ export default function SettingsPage() {
                       <div className="li"><p className="muted" style={{ margin: 0, fontSize: 13 }}>Nobody in this group yet. {canManage ? "Add someone above and pick one of these roles." : "Ask your admin to add someone."}</p></div>
                     ) : members.map((p) => {
                       const me = p.id === profile?.id;
+                      // 160 — Rume, 2026-12-11: "another example of a terrible,
+                      // stupid UI/UX" — the Shakira row had role select +
+                      // Reveal password + New password + Remove all crammed
+                      // into a flex row with `margin-left: auto` + wrap, so
+                      // on anything narrower than a wide monitor the Remove
+                      // button wrapped onto a second line and landed on top
+                      // of the email text. Now: a proper card grid — avatar
+                      // + identity on top row; action bar on its own row;
+                      // password actions grouped as a unit; Remove visually
+                      // set apart (brick border + right-aligned) so nobody
+                      // mistakes it for another neutral action.
+                      const roleOption = ROLE_OPTIONS.find((r) => r.value === p.role);
+                      const roleLabel = roleOption?.label ?? p.role;
                       return (
-                        <div className="li" key={p.id} style={{ alignItems: "center" }}>
-                          <span className="avatar" aria-hidden="true" style={{ background: p.role === "admin" ? "var(--amber)" : "var(--navy)", color: p.role === "admin" ? "var(--navy)" : "#fff" }}>{p.full_name.split(/\s+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</span>
-                          <div className="body"><b>{p.full_name}{me ? <span className="muted" style={{ fontWeight: 500 }}> · you</span> : null}</b><p>{p.email}{p.role !== "admin" && p.role !== "manager" ? "" : ` · ${ROLE_OPTIONS.find((r) => r.value === p.role)?.label ?? p.role}`}</p></div>
-                          {canManage && !me ? (
-                            <div className="btns">
-                              <select value={p.role} onChange={(e) => void changeRole(p.id, e.target.value)} disabled={userBusy === p.id} aria-label={`Role for ${p.full_name}`} style={{ ...inp, maxWidth: 170, minHeight: 36, padding: "6px 10px" }}>
+                        <div key={p.id} style={{ padding: "16px 18px", borderBottom: "1px solid var(--line-soft)", display: "grid", gap: 12 }}>
+                          {/* Identity row — always full width, email always readable, never overlapped */}
+                          <div style={{ display: "grid", gridTemplateColumns: "40px 1fr auto", gap: 12, alignItems: "start" }}>
+                            <span className="avatar" aria-hidden="true" style={{ background: p.role === "admin" ? "var(--amber)" : "var(--navy)", color: p.role === "admin" ? "var(--navy)" : "#fff", width: 40, height: 40, borderRadius: 20, display: "grid", placeItems: "center", fontWeight: 700, fontSize: 13 }}>
+                              {p.full_name.split(/\s+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
+                            </span>
+                            <div style={{ minWidth: 0 }}>
+                              <b style={{ fontSize: 14, fontWeight: 600, display: "block", color: "var(--navy)" }}>
+                                {p.full_name}
+                                {me && <span className="muted" style={{ fontWeight: 500, marginLeft: 6 }}>· you</span>}
+                              </b>
+                              <p style={{ margin: "3px 0 0", fontSize: 13, color: "var(--slate)", wordBreak: "break-all" }}>{p.email ?? <span className="muted">no email on record</span>}</p>
+                            </div>
+                            {/* Role tag OR role select — on the identity row, right-aligned */}
+                            {(!canManage || me) ? (
+                              <span className="tag" style={{ background: p.role === "admin" ? "rgba(232,168,76,.16)" : "rgba(15,28,46,.06)", color: p.role === "admin" ? "var(--amber-deep)" : "var(--navy)", textTransform: "capitalize", padding: "4px 10px", borderRadius: 999, fontSize: 12, fontWeight: 600, whiteSpace: "nowrap", alignSelf: "center" }}>{roleLabel}</span>
+                            ) : (
+                              <select value={p.role} onChange={(e) => void changeRole(p.id, e.target.value)} disabled={userBusy === p.id} aria-label={`Role for ${p.full_name}`} style={{ ...inp, maxWidth: 180, minHeight: 34, padding: "6px 10px", fontSize: 12.5, alignSelf: "center" }}>
                                 {STAFF_GROUPS.map((grp) => (
                                   <optgroup key={grp.key} label={grp.label}>
                                     {ROLE_OPTIONS.filter((r) => GROUP_FOR_ROLE[r.value] === grp.key).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
@@ -496,12 +587,19 @@ export default function SettingsPage() {
                                 ))}
                                 {ROLE_OPTIONS.filter((r) => GROUP_FOR_ROLE[r.value] === "other").map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                               </select>
-                              {p.role !== "admin" && <button type="button" className="btn ghost sm" disabled={userBusy === p.id} onClick={() => void revealPassword(p)} title="Show the password on record for this person">Reveal password</button>}
-                              {p.role !== "admin" && <button type="button" className="btn ghost sm" disabled={userBusy === p.id} onClick={() => void newPassword(p)} title="Issue a new password; the old one stops working">New password</button>}
-                              <button type="button" className="btn ghost sm" disabled={userBusy === p.id} onClick={() => void removeUser(p)} style={{ color: "var(--brick)" }}>Remove</button>
+                            )}
+                          </div>
+                          {/* Action bar — only shown when manageable; dedicated row so buttons never cover the email */}
+                          {canManage && !me && (
+                            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", paddingLeft: 52 }}>
+                              {p.role !== "admin" && (
+                                <div style={{ display: "inline-flex", border: "1px solid var(--line-soft)", borderRadius: 8, overflow: "hidden" }}>
+                                  <button type="button" className="btn ghost sm" disabled={userBusy === p.id} onClick={() => void revealPassword(p)} title="Show the password on record for this person" style={{ border: "none", borderRight: "1px solid var(--line-soft)", borderRadius: 0, fontSize: 12 }}>Reveal password</button>
+                                  <button type="button" className="btn ghost sm" disabled={userBusy === p.id} onClick={() => void newPassword(p)} title="Issue a new password; the old one stops working" style={{ border: "none", borderRadius: 0, fontSize: 12 }}>New password</button>
+                                </div>
+                              )}
+                              <button type="button" className="btn ghost sm" disabled={userBusy === p.id} onClick={() => void removeUser(p)} style={{ marginLeft: "auto", color: "var(--brick)", borderColor: "rgba(224,82,82,.4)", fontSize: 12 }} title={`Remove ${p.full_name}`}>Remove</button>
                             </div>
-                          ) : (
-                            <span className="tag" style={{ background: p.role === "admin" ? "rgba(232,168,76,.16)" : "rgba(15,28,46,.06)", color: p.role === "admin" ? "var(--amber-deep)" : "var(--navy)", textTransform: "capitalize" }}>{p.role.replace("_", " ")}</span>
                           )}
                         </div>
                       );
