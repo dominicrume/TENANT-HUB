@@ -420,6 +420,49 @@ export async function sendLandlordDocumentRequest(
   }
 }
 
+// 9b. Certificate request/chase — the landlord uploads the cert via a
+// one-shot 72h link, no account (migration 074). Same shape as 9, but the
+// copy makes it a certificate chase (gas safety, EICR, EPC, …) rather
+// than a general property document. Returns true only if Resend accepted.
+export async function sendLandlordCertificateRequest(
+  to: string,
+  landlordName: string,
+  certificateType: string,
+  propertyName: string,
+  requestedBy: string,
+  uploadUrl: string,
+  mode: "request" | "chase",
+): Promise<boolean> {
+  if (!process.env.RESEND_API_KEY) return false;
+  const verb = mode === "chase" ? "chasing a renewal of" : "asking for a copy of";
+  const subjectVerb = mode === "chase" ? "Renewal due" : "Certificate requested";
+  const html = emailTemplate(
+    mode === "chase" ? "Certificate renewal due" : "Certificate requested",
+    `<p>Hello ${landlordName},</p>
+     <p>${requestedBy} is ${verb} the <strong>${certificateType}</strong> for <strong>${propertyName}</strong>. Legally this certificate sits with the landlord, so we need a current copy on file.</p>
+     <div class="table-container">
+       <table>
+         <tbody>
+           <tr><td><strong>Certificate:</strong></td><td>${certificateType}</td></tr>
+           <tr><td><strong>Property:</strong></td><td>${propertyName}</td></tr>
+         </tbody>
+       </table>
+     </div>
+     <p>Use the button below to upload it &mdash; no account or login needed. The link works once and expires in 72 hours.</p>`,
+    { text: "Upload the certificate", url: uploadUrl },
+  );
+  try {
+    const { error } = await resend.emails.send({
+      from: FROM_EMAIL, to,
+      subject: `${subjectVerb}: ${certificateType} — ${propertyName}`,
+      html,
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 // 10. Tenant reference request — the referee answers a one-shot link, no
 // account (migration 052). Returns true only if Resend accepted it.
 export const REFERENCE_KIND_LABELS: Record<string, string> = {

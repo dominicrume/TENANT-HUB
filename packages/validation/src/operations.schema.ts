@@ -11,13 +11,31 @@ export const CertificateTypeSchema = z.object({
   id: z.string().uuid(), name: z.string().min(1), default_validity_months: z.number().int().positive(),
   applies_to: UnitClassSchema, statutory_reference: z.string().nullable().optional(),
 });
+/**
+ * Certificate lifecycle (migration 074 — 2026-12-11):
+ *   issued_on + expires_on alone only tell you the colour of the row.
+ *   issuer_name + issuer_contact + responsibility + last_chased_at turn
+ *   the row into a renewal workflow — WHO signed it off, WHOSE job it
+ *   is to chase, and when we last asked. Required nowhere; optional
+ *   everywhere, because the field often has only a date and nothing else.
+ */
+export const CertificateResponsibilitySchema = z.enum(["landlord", "managing_agent"]);
 export const CertificateSchema = z.object({
   id: z.string().uuid(), org_id: z.string().uuid(), property_id: z.string().uuid(), unit_id: z.string().uuid().nullable().optional(),
   certificate_type_id: z.string().uuid(), issued_on: UkDateSchema.nullable().optional(), expires_on: UkDateSchema.nullable().optional(),
-  document_url: z.string().url().nullable().optional(), created_by: z.string().uuid().nullable().optional(), created_at: z.string().datetime({ offset: true }).optional(),
+  document_url: z.string().url().nullable().optional(),
+  issuer_name: z.string().min(1).max(200).nullable().optional(),
+  issuer_contact: z.string().min(1).max(200).nullable().optional(),
+  responsibility: CertificateResponsibilitySchema.default("landlord"),
+  last_chased_at: z.string().datetime({ offset: true }).nullable().optional(),
+  created_by: z.string().uuid().nullable().optional(), created_at: z.string().datetime({ offset: true }).optional(),
 });
-/** Add a certificate: the type is pre-chosen by the cell; two dates and an optional photo. */
-export const CertificateCreateSchema = CertificateSchema.pick({ property_id: true, unit_id: true, certificate_type_id: true, issued_on: true, expires_on: true, document_url: true });
+/** Add a certificate: the type is pre-chosen by the cell; dates, issuer, who owns it, optional photo. */
+export const CertificateCreateSchema = CertificateSchema.pick({
+  property_id: true, unit_id: true, certificate_type_id: true,
+  issued_on: true, expires_on: true, document_url: true,
+  issuer_name: true, issuer_contact: true, responsibility: true,
+});
 export const AlertKindSchema = z.enum(["expiring_90", "expiring_60", "expiring_30", "expiring_7", "expired", "missing"]);
 export const ComplianceAlertSchema = z.object({
   id: z.string().uuid(), org_id: z.string().uuid(), property_id: z.string().uuid(), certificate_name: z.string().min(1), kind: AlertKindSchema,
@@ -88,6 +106,7 @@ export const CommitmentSchema = z.object({
 export type CertificateType = z.infer<typeof CertificateTypeSchema>;
 export type Certificate = z.infer<typeof CertificateSchema>;
 export type CertificateCreate = z.infer<typeof CertificateCreateSchema>;
+export type CertificateResponsibility = z.infer<typeof CertificateResponsibilitySchema>;
 export type AlertKind = z.infer<typeof AlertKindSchema>;
 export type ComplianceAlert = z.infer<typeof ComplianceAlertSchema>;
 export type InsurancePolicy = z.infer<typeof InsurancePolicySchema>;
