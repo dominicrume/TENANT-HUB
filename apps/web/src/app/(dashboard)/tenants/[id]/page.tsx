@@ -37,7 +37,12 @@ import { SignupPackTab } from "../../../../components/tenant/SignupPackTab";
 import { MessagesTab } from "../../../../components/tenant/MessagesTab";
 import { AskTab } from "../../../../components/tenant/AskTab";
 import { DynamicFormTab, type FormTemplate } from "../../../../components/tenant/DynamicFormTab";
-import { FormsPanel } from "../../../../components/layout/FormsPanel";
+// 162 — FormsPanel (the 280px right rail) removed. It showed the same 7 sign-up
+// pack sections as the Review & print pack tab in the Intake row (shipped
+// 157b) — identical data, two places. Rume, 2026-12-11: "it can just be a
+// bar that doesn't consume the whole UI/UX screen." Eviction Notice moved
+// to the header actions (only unique thing the rail carried).
+import { EvictionNoticeModal } from "../../../../components/EvictionNoticeModal";
 import { BeforeYourNextContact } from "../../../../components/tenant/BeforeYourNextContact";
 import { AvatarPhoto } from "../../../../components/AvatarPhoto";
 import {
@@ -164,6 +169,7 @@ export default function TenantDetailPage() {
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [hbError, setHbError] = useState<string | null>(null);
+  const [evictionOpen, setEvictionOpen] = useState(false);
   const [validationIssues, setValidationIssues] = useState<Record<string, string>>({});
   const [latestAudit, setLatestAudit] = useState<{ user_name?: string; blockchain_hash?: string } | null>(null);
   const [templates, setTemplates] = useState<FormTemplate[]>([]);
@@ -293,8 +299,11 @@ export default function TenantDetailPage() {
   }
 
   return (
+    // 162 — outer flex used to hold [main + FormsPanel right rail]; now one
+    // child, so the tenant page gets the full viewport. maxWidth stays as a
+    // readability cap on huge monitors.
     <div style={{ display: "flex", minHeight: "100%" }}>
-      <div className="print-area" style={{ flex: 1, minWidth: 0, padding: "1.75rem", fontFamily: "'Sora', sans-serif", maxWidth: "920px" }}>
+      <div className="print-area" style={{ flex: 1, minWidth: 0, padding: "1.75rem", fontFamily: "'Sora', sans-serif", maxWidth: "1200px" }}>
         <div style={{ display: "flex", gap: "16px", alignItems: "flex-start", marginBottom: "16px" }}>
         <div style={{ flex: 1, display: "flex", gap: "16px", alignItems: "center" }}>
           {/* View / change / take / remove — the same photo experience as a phone contact (AvatarPhoto). */}
@@ -409,6 +418,15 @@ export default function TenantDetailPage() {
             style={{ padding: "10px", background: tenant?.is_archived ? "#e5e7eb" : "#f3f4f6", color: "#374151", borderRadius: "8px", border: "1px solid #d1d5db", fontWeight: 600, fontSize: "12px", cursor: "pointer" }}
           >
             {tenant?.is_archived ? "Unarchive Tenant" : "Archive Tenant (Gray)"}
+          </button>
+          {/* 162 — Eviction Notice moved from the deleted right rail into the
+              header actions column, alongside Archive. Destructive-adjacent,
+              brick colour, out of the way until needed. */}
+          <button
+            onClick={() => setEvictionOpen(true)}
+            style={{ padding: "10px", background: "rgba(224,82,82,0.06)", color: "#E05252", borderRadius: "8px", border: "1px solid rgba(224,82,82,0.3)", fontWeight: 600, fontSize: "12px", cursor: "pointer" }}
+          >
+            ⚠️ Eviction Notice
           </button>
         </div>
       </div>
@@ -887,7 +905,10 @@ export default function TenantDetailPage() {
       )}
       </div>
 
-      {tenant && <FormsPanel tenant={tenant} />}
+      {/* 162 — FormsPanel (280px right rail) removed; see comment at import.
+          Eviction Notice modal lives here as a sibling so the header-actions
+          button can open it. */}
+      {tenant && <EvictionNoticeModal tenant={tenant} open={evictionOpen} onClose={() => setEvictionOpen(false)} />}
     </div>
   );
 }
