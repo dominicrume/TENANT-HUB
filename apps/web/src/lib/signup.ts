@@ -46,8 +46,13 @@ export interface SignupSection { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; title: string; sl
 
 export const SIGNUP_SECTIONS: SignupSection[] = [
   { n: 1, title: "Sign-up forms", slots: [
-    { name: "File contents" },
-    { name: "Support checklist" },
+    // 154 — Rume, 2026-12-11: three legacy slots removed from section 1.
+    // "File contents" was the paper folder index, maps to no real data in
+    // the app. "Support checklist" is superseded by the Journey stations
+    // (every station already has its own evidence rule). "NIL income form"
+    // is captured on the Referral & initial assessment (financial step)
+    // already. Keeping them around just produced permanent "Not on file"
+    // ghosts on the pack.
     { name: "Personal details form", form: "personal", digitalKey: "personal" },
     // 141 — Rume, 2026-12-10: "it's crazy that I'm even saying… no forms
     // attached to all these different places." 116 stubbed these because
@@ -60,7 +65,6 @@ export const SIGNUP_SECTIONS: SignupSection[] = [
     { name: "Confidentiality form", form: "reliance-intake", subStep: "consents", aliases: ["confidentiality"], digitalKey: "data_protection" },
     { name: "Weekly service charge agreement", form: "reliance-intake", subStep: "consents", aliases: ["service charge agreement"], digitalKey: "service_charge" },
     { name: "Licence key facts", form: "reliance-intake", subStep: "licences", aliases: ["key fact"], digitalKey: "key_facts" },
-    { name: "NIL income form", aliases: ["nil income"] },
   ] },
   { n: 2, title: "Assessment", slots: [
     // 141 — Referral & initial assessment is a step inside the Reliance Intake

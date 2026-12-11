@@ -92,7 +92,7 @@ export default function PrintDossierPage() {
           </div>
         </div>
 
-        <h2 style={h2}>What's in this pack</h2>
+        <h2 style={h2}>What&apos;s in this pack</h2>
         <ol style={{ margin: 0, paddingLeft: 20, fontSize: 13, lineHeight: 1.8 }}>
           <li>Personal details — confirmed by the tenant</li>
           <li>Missing person form — kept for emergency use</li>
@@ -104,7 +104,7 @@ export default function PrintDossierPage() {
         </ol>
 
         <p style={{ fontSize: 11, color: "#64748B", marginTop: 20, lineHeight: 1.5 }}>
-          The tenant signs each page separately. Keep the signed copy on file; the digital versions are stored in Tenant Hub against this tenant's record.
+          The tenant signs each page separately. Keep the signed copy on file; the digital versions are stored in Tenant Hub against this tenant&apos;s record.
         </p>
 
         <PageFooter n={1} total={7} />

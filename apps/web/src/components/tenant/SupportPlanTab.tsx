@@ -377,7 +377,7 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
               </div>
             </div>
 
-            <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "4px" }}>What's changed since last review</label>
+            <label style={{ display: "block", fontSize: "12px", color: "#7A8499", marginBottom: "4px" }}>What&apos;s changed since last review</label>
             <textarea
               value={rev.summary}
               onChange={(e) => {

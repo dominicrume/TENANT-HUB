@@ -533,17 +533,85 @@ export default function TenantDetailPage() {
             <TextField label="Address" value={form["nok_address"] ?? ""} onChange={(v) => set("nok_address", v)} />
           </FormSection>
 
-          <FormSection title="5 · Professional Contacts">
-            <TextField label="Doctor / GP" value={form["doctor"] ?? ""} onChange={(v) => set("doctor", v)} />
-            <TextField label="Probation Officer" value={form["probation_officer"] ?? ""} onChange={(v) => set("probation_officer", v)} />
-          </FormSection>
+          {/* External contacts — the people outside Reliance who already work
+              with this tenant. Doctor/GP and Probation Officer live here as
+              the canonical input: Reliance Intake Stage 2 pre-populates FROM
+              these on open. Further professional contacts (Social worker,
+              CPN, Psychiatrist, physical/mental health notes, drug & alcohol
+              worker) are captured on Reliance Intake → Stage 2 & Agreement —
+              one source of truth for each, no duplicate typing. */}
+          <section
+            style={{
+              marginBottom: "22px",
+              padding: "14px 16px",
+              background: "var(--cream)",
+              borderRadius: "10px",
+              border: "1px solid #EDE8E1",
+            }}
+          >
+            <h3
+              style={{
+                fontSize: "13px",
+                fontWeight: 700,
+                color: "var(--navy)",
+                marginBottom: "4px",
+              }}
+            >
+              5 · External contacts
+            </h3>
+            <p style={{ fontSize: "11px", color: "#7A8499", marginBottom: "12px", lineHeight: 1.4 }}>
+              People outside Reliance who work with this tenant. Social worker, CPN, Psychiatrist, physical &amp; mental health notes and drug/alcohol worker contacts are captured on{" "}
+              <button
+                type="button"
+                onClick={() => setTab("reliance-intake", "stage2")}
+                style={{
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  color: "var(--amber)",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  textDecoration: "underline",
+                  fontFamily: "inherit",
+                  fontSize: "11px",
+                }}
+              >
+                Reliance Intake &rarr; Stage 2 &amp; Agreement
+              </button>
+              .
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "12px" }}>
+              <TextField label="Doctor / GP" value={form["doctor"] ?? ""} onChange={(v) => set("doctor", v)} />
+              <TextField label="Tenant's probation officer (if any)" value={form["probation_officer"] ?? ""} onChange={(v) => set("probation_officer", v)} />
+            </div>
+          </section>
 
           {/* ConfidentialityDeclaration deliberately not rendered here any more
               (walkthrough 2026-10-09: "take it out of there so the user doesn't
               see it"). The signed declaration still exists as a document — it
               is reached from the Documents tab, not pinned under every form. */}
 
-          <div style={{ marginBottom: "14px" }}>
+          <div style={{ marginBottom: "14px", display: "flex", flexDirection: "column", gap: "6px" }}>
+            {/* Subject-of-data line — names the tenant this record is about,
+                shown ABOVE the audit footer so the subject (About) is never
+                confused with the author (Entered by). JetBrains Mono to match
+                the stamp bar directly below it. */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "10px",
+                padding: "8px 14px",
+                background: "var(--navy)",
+                color: "#C7CFDD",
+                borderRadius: "10px",
+                fontFamily: "'JetBrains Mono', monospace",
+                fontSize: "11px",
+              }}
+            >
+              <span aria-hidden>👤</span>
+              <span>About: {tenant?.full_name ?? "—"}</span>
+            </div>
             <AuditStampBar
               enteredBy={latestAudit?.user_name ?? "Staff"}
               timestamp={tenant?.updated_at ?? tenant?.created_at}

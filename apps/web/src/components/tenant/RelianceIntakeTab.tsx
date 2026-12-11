@@ -436,7 +436,7 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
           <div style={{ background: "#fff", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
             <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>Financial information</h3>
             <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
-              What's coming in each week. Debts and gambling flag an Achieve-Economic-Wellbeing support need in the plan.
+              What&apos;s coming in each week. Debts and gambling flag an Achieve-Economic-Wellbeing support need in the plan.
             </p>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
               <TextInput label="Income sources" value={data.referral.income_sources} onChange={(v: string) => handleRefChange("income_sources", v)} />
@@ -575,7 +575,7 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
           <div style={{ background: "#F8F4EF", padding: "20px", borderRadius: "12px", border: "1px solid #EDE8E1" }}>
             <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", color: "var(--navy)" }}>External agency contacts</h3>
             <p className="muted" style={{ margin: "0 0 14px 0", fontSize: "12px" }}>
-              Everyone else on this tenant's case — name + phone + what they do.
+              Everyone else on this tenant&apos;s case — name + phone + what they do.
             </p>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
               <TextInput label="Social worker" value={data.referral.social_worker} onChange={(v: string) => handleRefChange("social_worker", v)} />
