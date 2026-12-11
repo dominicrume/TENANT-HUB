@@ -4,6 +4,7 @@ import { getApiAuth } from "../../../../../lib/api-auth";
 import { can } from "@tenant-hub/auth";
 import { toSafeErrorMessage } from "../../../../../lib/safe-error";
 import { isTenantInScope } from "../../../../../lib/landlord-scope";
+import { mapReferralSource } from "../../../../../lib/reliance-referral";
 
 interface Params {
   params: { id: string };
@@ -133,6 +134,39 @@ export async function POST(req: Request, { params }: Params) {
       tenant_id: params.id,
       ...auth.actor,
     });
+
+    // 155 — auto-sync Reliance intake's free-text "Referred from" into the
+    // canonical tenants.referral_source so Journey station 1 (lead_received)
+    // turns green without a manual re-tick. Resolve the template's key (the
+    // caller may have sent the key or the UUID) and only act on the pack.
+    // Never overwrite a value a human already set.
+    try {
+      const tplKey = isUuid
+        ? (await db().query<{ key: string }>("SELECT key FROM form_templates WHERE id = $1", [templateId])).rows[0]?.key
+        : String(body.template_id).trim().toLowerCase();
+      if (tplKey === "reliance-intake-pack") {
+        const referralBlock = (body.data as Record<string, unknown>)?.referral as Record<string, unknown> | undefined;
+        const mapped = mapReferralSource(referralBlock?.referred_from as string | null | undefined);
+        if (mapped) {
+          const cur = await db().query<{ referral_source: string | null }>(
+            "SELECT referral_source FROM tenants WHERE id = $1 AND org_id = $2",
+            [params.id, auth.actor.org_id],
+          );
+          if (cur.rows[0] && cur.rows[0].referral_source == null) {
+            await writeWithAudit({
+              table: "tenants",
+              record: { id: params.id, referral_source: mapped } as Record<string, unknown>,
+              action: "UPDATE",
+              org_id: auth.actor.org_id,
+              tenant_id: params.id,
+              ...auth.actor,
+            });
+          }
+        }
+      }
+    } catch {
+      // Best-effort sync — never block a successful form save on this.
+    }
 
     return NextResponse.json(data, { status: 200 });
   } catch (err) {
