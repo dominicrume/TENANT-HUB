@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CanonicalTenant, ReliancePack } from "@tenant-hub/validation";
 import { DigitalSignaturePad } from "../form/DigitalSignaturePad";
 import { toDateInput } from "../../lib/date-input";
@@ -10,6 +10,18 @@ import { toast } from "../../lib/toast";
 // The tabs inside the Reliance Intake wizard
 type Step = "dashboard" | "referral" | "missing-person" | "stage2" | "consents" | "licences";
 const STEPS: readonly Step[] = ["dashboard", "referral", "missing-person", "stage2", "consents", "licences"];
+
+// 157 — labels for the linear "Next step" button in the footer. Order mirrors
+// STEPS; the Next button on `licences` cycles back to `dashboard` so a staff
+// member who worked through the whole pack lands back on the tracker.
+const STEP_LABELS: Record<Step, string> = {
+  "dashboard": "Pack Tracker",
+  "referral": "Initial Assessment",
+  "missing-person": "Missing Person",
+  "stage2": "Stage 2 & Agreement",
+  "consents": "Consents & Policies",
+  "licences": "Licences & Authorisation",
+};
 
 // 153 — Reliance Wave 2 enums. Picked from the booklet pages' printed
 // checkbox lists so the structured values match what the HA already uses
@@ -37,11 +49,18 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
   // via ?tab=reliance-intake&step=<name>. Seed state from that so the user
   // lands on the exact sub-page, not the dashboard.
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const initialStep: Step = (() => {
     const q = searchParams?.get("step");
     return q && (STEPS as readonly string[]).includes(q) ? (q as Step) : "dashboard";
   })();
   const [step, setStep] = useState<Step>(initialStep);
+  // 157 — the per-section advisory is dismissible for the session. Once a
+  // staff member has read "3 required items still outstanding", we don't
+  // nag them on every subsequent save; the items stay visible on the
+  // relevant sections themselves.
+  const [advisoryDismissed, setAdvisoryDismissed] = useState(false);
   // Deep-linked re-navigation: if the user clicks "Open form" again while
   // already on the Reliance tab, update the step from the URL.
   useEffect(() => {
@@ -53,6 +72,13 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
     // internal step changes (those are user-driven and already in sync).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+  // 157 — reset "✓ Saved" state when the user switches step so the Next
+  // button is disabled again until they save on the new step. Prevents
+  // accidentally skipping a half-filled section by clicking Next from
+  // state that was successful two steps back.
+  useEffect(() => {
+    setSaveMsg(null);
+  }, [step]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -117,20 +143,14 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
     if (!data) return;
     setSaving(true);
     setSaveMsg(null);
-    
-    // Validate required fields (Simplified check)
-    const missing = [];
-    if (!data.consents?.bcc_housing_benefit_consent_signed_by) missing.push("BCC Housing Benefit Consent");
-    if (!data.consents?.service_charge_agreement_signed_by) missing.push("Service Charge Agreement");
-    if (!data.missing_person?.next_of_kin_name) missing.push("Next of Kin Name");
-    
-    if (missing.length > 0) {
-      // 127: validation gaps are now a toast, not a blocking alert. The panel
-      // was the only form left that interrupted the thought with an OS alert.
-      toast.err(`Missing required sections: ${missing.join(", ")}`);
-      setSaving(false);
-      return;
-    }
+
+    // 157 — save is now per-section. The old gate refused to save ANY
+    // section until BCC Housing Benefit Consent + Service Charge Agreement +
+    // Next-of-Kin Name were all present, which blocked a staff member who
+    // had just signed Confidentiality from saving at all. The missing-fields
+    // list now drives an inline advisory panel (see footer, below the save
+    // button), never a toast error that blocks. Staff save their section
+    // and come back to the outstanding items later.
 
     // 138 — before saving, re-sync the tenant-derived fields on the Missing
     // Person snapshot so a later print/export of the pack has the latest
@@ -197,6 +217,20 @@ export function RelianceIntakeTab({ tenantId, tenant }: { tenantId: string; tena
   }
 
   if (loading || !data) return <div style={{ padding: "40px", color: "#7A8499" }}>Loading Reliance Pack...</div>;
+
+  // 157 — the three "critical revenue" items that used to hard-block the
+  // save. Still tracked so the advisory in the footer can name them, but
+  // never again used to refuse a save.
+  const missing: string[] = [];
+  if (!data.consents?.bcc_housing_benefit_consent_signed_by) missing.push("BCC Housing Benefit Consent");
+  if (!data.consents?.service_charge_agreement_signed_by) missing.push("Service Charge Agreement");
+  if (!data.missing_person?.next_of_kin_name) missing.push("Next of Kin Name");
+
+  const canAdvance = saveMsg?.startsWith("✓") ?? false;
+  // Non-null assertion is safe: the modulo guarantees an in-range index into
+  // a fixed-length readonly tuple. (TS's `noUncheckedIndexedAccess` widens
+  // every array read to T | undefined, which doesn't apply here.)
+  const nextStep: Step = STEPS[(STEPS.indexOf(step) + 1) % STEPS.length]!;
 
   const handleTrackerChange = (key: keyof ReliancePack["tracker"], value: string) => {
     setData({ ...data, tracker: { ...data.tracker, [key]: value } });
@@ -1025,8 +1059,51 @@ By signing below, I confirm I have read and understood these key facts.`}
         </div>
       )}
 
+      {/* 157 — soft advisory panel for the three critical-revenue sign-offs
+          that used to hard-block the save. Now purely informational so
+          a staff member can save work on any section without finishing
+          every other one first. Dismissible for the session. */}
+      {missing.length > 0 && !advisoryDismissed && (
+        <div
+          style={{
+            marginTop: "10px",
+            padding: "12px 14px",
+            borderRadius: "10px",
+            background: "#FFFBEB",
+            border: "1px solid #FDE68A",
+            color: "#78350F",
+            fontSize: "13px",
+            display: "flex",
+            alignItems: "center",
+            gap: "12px",
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <b>{missing.length} required item{missing.length === 1 ? "" : "s"} still outstanding:</b>{" "}
+            {missing.join(", ")}
+          </span>
+          <button
+            type="button"
+            onClick={() => setAdvisoryDismissed(true)}
+            style={{
+              background: "transparent",
+              border: "1px solid #FDE68A",
+              color: "#78350F",
+              padding: "6px 12px",
+              borderRadius: "8px",
+              fontSize: "12px",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* FOOTER */}
-      <div style={{ display: "flex", alignItems: "center", gap: "14px", marginTop: "10px", borderTop: "2px solid #EDE8E1", paddingTop: "20px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "14px", marginTop: "10px", borderTop: "2px solid #EDE8E1", paddingTop: "20px", flexWrap: "wrap" }}>
         <button
           onClick={onSave}
           disabled={saving}
@@ -1044,6 +1121,42 @@ By signing below, I confirm I have read and understood these key facts.`}
         >
           {saving ? "Saving…" : "Save Reliance Pack"}
         </button>
+
+        {/* 157 — linear wizard "Next step" button. Enabled only after a
+            successful save on the current step. Updates ?step= in the URL
+            so a page reload lands on the next step. Hidden on the
+            dashboard step (that one's a tracker, not a form — advancing
+            from it has no meaning). From the last step (licences) it
+            cycles back to the dashboard. */}
+        {step !== "dashboard" && (
+          <button
+            type="button"
+            onClick={() => {
+              const params = new URLSearchParams(searchParams?.toString() ?? "");
+              params.set("step", nextStep);
+              if (pathname) router.replace(`${pathname}?${params.toString()}`);
+              setStep(nextStep);
+            }}
+            disabled={!canAdvance}
+            onMouseEnter={(e) => { if (canAdvance) e.currentTarget.style.background = "#E8A84C"; }}
+            onMouseLeave={(e) => { if (canAdvance) e.currentTarget.style.background = "#fff"; }}
+            style={{
+              minHeight: "48px",
+              padding: "0 24px",
+              borderRadius: "8px",
+              border: "1px solid var(--navy)",
+              background: "#fff",
+              color: "var(--navy)",
+              fontWeight: 700,
+              fontSize: "13px",
+              cursor: canAdvance ? "pointer" : "not-allowed",
+              opacity: canAdvance ? 1 : 0.5,
+              transition: "background 150ms",
+            }}
+          >
+            Next step: {STEP_LABELS[nextStep]} &rarr;
+          </button>
+        )}
 
         <button
           onClick={handlePrint}
