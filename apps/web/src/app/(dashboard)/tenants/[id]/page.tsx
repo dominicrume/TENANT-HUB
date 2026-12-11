@@ -31,59 +31,71 @@ import { IdCheckTab } from "../../../../components/tenant/IdCheckTab";
 import { ReferencesPanel } from "../../../../components/tenant/ReferencesPanel";
 import { JourneyStrip } from "../../../../components/tenant/JourneyStrip";
 import { SignupPackTab } from "../../../../components/tenant/SignupPackTab";
-import { NotesTab } from "../../../../components/tenant/NotesTab";
+// 157b — NotesTab import removed: Staff Notes is no longer a visible tab
+// (?tab=notes now redirects to ?tab=personal). The data model, columns and
+// API still exist; the right-rail surface is a follow-up.
 import { MessagesTab } from "../../../../components/tenant/MessagesTab";
 import { AskTab } from "../../../../components/tenant/AskTab";
 import { DynamicFormTab, type FormTemplate } from "../../../../components/tenant/DynamicFormTab";
 import { FormsPanel } from "../../../../components/layout/FormsPanel";
 import { BeforeYourNextContact } from "../../../../components/tenant/BeforeYourNextContact";
 import { AvatarPhoto } from "../../../../components/AvatarPhoto";
+import {
+  SIGNUP_SECTIONS,
+  slotMatches,
+  slotCompleteDigitally,
+  type SignupDigitalCtx,
+  type SignupSlot,
+} from "../../../../lib/signup";
 
 /**
- * Tab layout per Rume 2026-10-27 walkthrough (the "scattered, decluttered"
- * tenant page). Hybrid chosen: Journey strip stays as the primary spine (it's
- * already clickable with inline station panels and evidence upload — see
- * JourneyStrip.tsx), tabs below are the deep-dive safety net, grouped under
- * four named sections. The audit found 13 tabs backed by only ~4 real
- * concepts; the sections make that explicit without renaming any endpoint.
+ * 157b — Rume, 2026-12-11: "Who they are is not part of the paper trail. The
+ * paper trail is not part of who they are. Why did we make them different?
+ * Their life with us is not part of the paper trail." The 4-row/14-tab IA
+ * split the SAME Reliance booklet across three different parts of the UI
+ * (Personal Details under Who-They-Are, Reliance Intake under Paper Trail,
+ * Support Plan under Life-With-Us). Collapsed down to 3 rows / 9 tabs:
+ *   · Intake        — the whole booklet as a linear wizard
+ *   · Life with us  — live operations, not documents
+ *   · Money         — the ledger
+ * Right to Rent folds into Personal Details inline. Staff Notes is removed
+ * as a visible tab (right-rail surface is a follow-up). Housing Benefit
+ * STATUS/chasing lives in Money; the HB claim form itself is part of the
+ * booklet and stays in Intake. Old deep-links (?tab=id-check, ?tab=notes)
+ * redirect to ?tab=personal below.
  *
- * Section names chosen to answer the questions a manager actually asks:
- *   "Who they are" (identity + risk) · "The paper trail" (every document
- *   surface) · "Their life with us" (ongoing care) · "The money" (ledger).
+ * TODO (follow-up): inject an intake-completion % progress bar into
+ * RelianceIntakeTab's header. Deferred here because Agent A owns that file
+ * for this commit — doing it in page.tsx would mean shipping the % as a
+ * sibling banner above the tab body, which fragments the step UI. Better to
+ * push it into the tab header next pass.
  */
 const TAB_GROUPS = [
-  { key: "person", label: "Who they are" },
-  { key: "papers", label: "The paper trail" },
-  { key: "life",   label: "Their life with us" },
+  { key: "intake", label: "Intake" },
+  { key: "life",   label: "Life with us" },
   { key: "money",  label: "The money" },
 ] as const;
 
 type TabGroup = (typeof TAB_GROUPS)[number]["key"];
 
 const CORE_TABS: Array<{ key: string; label: string; group: TabGroup }> = [
-  // WHO THEY ARE — identity, right-to-rent and the internal safeguarding note.
-  { key: "personal",         label: "Personal Details",         group: "person" },
-  { key: "id-check",         label: "Right to Rent",            group: "person" },
-  { key: "notes",            label: "Staff Notes",              group: "person" },
-  // THE PAPER TRAIL — every form and document surface. All four write to the
-  // same tenant_documents table today (audit 2026-10-27); follow-up: fold
-  // Reliance Intake into Sign-up pack §2 and Housing Benefit into §7.
-  { key: "signup",           label: "Sign-up pack",             group: "papers" },
-  { key: "reliance-intake",  label: "Reliance Intake",          group: "papers" },
-  { key: "housing-benefit",  label: "Housing Benefit",          group: "papers" },
-  // 116 — "Documents" is no longer its own tab. Rume 2026-12-03: documents
-  // belong UNDER Sign-up pack (every file lands in a section, the Sign-up
-  // pack view already lists them). Kept as an alias further down so any
-  // bookmark to ?tab=documents still lands on something useful rather than a
-  // blank panel.
-  // THEIR LIFE WITH US — the ongoing relationship.
-  { key: "support-plan",     label: "Support Plan (Reliance)",  group: "life" },
-  { key: "sessions",         label: "Sessions",                 group: "life" },
-  { key: "maintenance",      label: "Maintenance",              group: "life" },
-  { key: "messages",         label: "Messages",                 group: "life" },
-  { key: "ask",              label: "Ask the AI",               group: "life" },
-  // THE MONEY — the ledger (already fuses service_charges + rent_payments).
-  { key: "ledger",           label: "Service Charge",           group: "money" },
+  // INTAKE — the whole Reliance booklet as a linear wizard. One row with
+  // prev/next on each page. "Review & print pack" is the review-and-print
+  // surface of the same pack, kept as the final step.
+  { key: "personal",         label: "Personal details",     group: "intake" },
+  { key: "reliance-intake",  label: "Reliance intake",      group: "intake" },
+  { key: "signup",           label: "Review & print pack",  group: "intake" },
+  // LIFE WITH US — live operations, not documents.
+  { key: "support-plan",     label: "Support plan review",  group: "life" },
+  { key: "sessions",         label: "Sessions",             group: "life" },
+  { key: "maintenance",      label: "Maintenance",          group: "life" },
+  { key: "messages",         label: "Messages",             group: "life" },
+  { key: "diary",            label: "Diary",                group: "life" },
+  { key: "ask",              label: "Ask the AI",           group: "life" },
+  // MONEY — ledger. HB STATUS lives here (claim form stays in Intake as
+  // part of the Reliance booklet).
+  { key: "ledger",           label: "Service Charge",       group: "money" },
+  { key: "housing-benefit",  label: "Housing Benefit",      group: "money" },
 ];
 
 type FormState = Record<string, string>;
@@ -159,9 +171,10 @@ export default function TenantDetailPage() {
   const TABS = useMemo(() => {
     return [
       ...CORE_TABS,
-      // Custom form templates come in from the org's own form library; they're
-      // documents by nature, so they live under "The paper trail".
-      ...templates.map((t) => ({ key: t.key, label: t.name, group: "papers" as TabGroup, template: t })),
+      // Custom form templates come in from the org's own form library; they
+      // are part of the intake booklet (each is a form to fill), so they
+      // live alongside the Reliance intake under "Intake".
+      ...templates.map((t) => ({ key: t.key, label: t.name, group: "intake" as TabGroup, template: t })),
     ];
   }, [templates]);
 
@@ -190,6 +203,16 @@ export default function TenantDetailPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // 157b — backwards-compat for the two tabs the IA restructure retired.
+  // Right to Rent is now inline inside Personal Details; Staff Notes was
+  // removed as a visible tab (its API and columns still live, the right-rail
+  // surface is a follow-up). Old bookmarks and email links shouldn't 404.
+  useEffect(() => {
+    if (tab === "id-check" || tab === "notes") {
+      router.replace(`/tenants/${id}?tab=personal`);
+    }
+  }, [tab, id, router]);
 
   // 141 — subStep flows to tabs that have internal steps (today: Reliance
   // Intake). The signup pack's "Open form" passes it so clicking "Missing
@@ -605,6 +628,39 @@ export default function TenantDetailPage() {
             </div>
           </section>
 
+          {/* 157b — Right to Rent folds inline here. The paper trail is not a
+              separate part of who they are; the ID check and references panel
+              sit with the identity fields they apply to. Full data path is
+              unchanged — same IdCheckTab + ReferencesPanel components, just
+              rendered on this tab now instead of under their own. */}
+          <section
+            style={{
+              marginBottom: "22px",
+              padding: "14px 16px",
+              background: "var(--cream)",
+              borderRadius: "10px",
+              border: "1px solid #EDE8E1",
+            }}
+          >
+            <h3
+              style={{
+                fontSize: "13px",
+                fontWeight: 700,
+                color: "var(--navy)",
+                marginBottom: "4px",
+              }}
+            >
+              6 &middot; Right to Rent &amp; references
+            </h3>
+            <p style={{ fontSize: "11px", color: "#7A8499", marginBottom: "12px", lineHeight: 1.4 }}>
+              Run the third-party ID report and capture any professional references
+              here, alongside the identity fields they verify. You always make the
+              right-to-rent call yourself from what comes back.
+            </p>
+            <IdCheckTab tenantId={id} />
+            <ReferencesPanel tenantId={id} />
+          </section>
+
           {/* ConfidentialityDeclaration deliberately not rendered here any more
               (walkthrough 2026-10-09: "take it out of there so the user doesn't
               see it"). The signed declaration still exists as a document — it
@@ -795,7 +851,12 @@ export default function TenantDetailPage() {
 
       {tab === "support-plan" && <SupportPlanTab tenantId={id} tenant={tenant!} />}
       {tab === "reliance-intake" && <RelianceIntakeTab tenantId={id} tenant={tenant!} />}
-      {tab === "signup" && <SignupPackTab tenantId={id} onOpenTab={(t, sub) => setTab(t, sub)} />}
+      {tab === "signup" && (
+        <>
+          <PackProgressStrip tenantId={id} />
+          <SignupPackTab tenantId={id} onOpenTab={(t, sub) => setTab(t, sub)} />
+        </>
+      )}
       {tab === "sessions" && <SessionsTab tenantId={id} tenantName={tenant?.full_name} />}
       {tab === "ledger" && <LedgerTab tenantId={id} />}
       {tab === "maintenance" && <MaintenanceTab tenantId={id} roomNumber={tenant?.room_number} />}
@@ -803,8 +864,22 @@ export default function TenantDetailPage() {
           nest under it; the tab is no longer in CORE_TABS). Existing links
           and emails that point to ?tab=documents keep working. */}
       {tab === "documents" && <SignupPackTab tenantId={id} onOpenTab={(t, sub) => setTab(t, sub)} />}
-      {tab === "id-check" && <><IdCheckTab tenantId={id} /><ReferencesPanel tenantId={id} /></>}
-      {tab === "notes" && <NotesTab tenantId={id} />}
+      {/* 157b — tenant-scoped diary surface. The full /diary page already
+          lists entries across every tenant; this tab is the narrow slice
+          for this one. Placeholder for now; follow-up builds the embedded
+          view. Preserves the IA entry point so staff know to look here. */}
+      {tab === "diary" && (
+        <div style={{ marginTop: 20, padding: "32px 20px", textAlign: "center", background: "var(--cream)", borderRadius: 10, border: "1px dashed #EDE8E1" }}>
+          <p style={{ margin: 0, fontSize: 14, color: "var(--navy)", fontWeight: 600 }}>Diary &mdash; coming next</p>
+          <p style={{ margin: "6px 0 14px", fontSize: 12.5, color: "#7A8499" }}>
+            Tenant-scoped diary view ships in a follow-up. In the meantime,
+            open the full diary and filter for this tenant.
+          </p>
+          <Link href={`/diary?tenant=${id}`} style={{ display: "inline-block", padding: "8px 16px", borderRadius: 8, background: "var(--amber)", color: "var(--navy)", textDecoration: "none", fontWeight: 700, fontSize: 13 }}>
+            Open diary &rarr;
+          </Link>
+        </div>
+      )}
       {tab === "messages" && <MessagesTab tenantId={id} tenantName={tenant?.full_name} />}
       {tab === "ask" && <AskTab tenantId={id} />}
       {TABS.find(t => t.key === tab && 'template' in t) && (
@@ -813,6 +888,101 @@ export default function TenantDetailPage() {
       </div>
 
       {tenant && <FormsPanel tenant={tenant} />}
+    </div>
+  );
+}
+
+/**
+ * 157b — PackProgressStrip: the top strip on "Review & print pack", shown
+ * above the SignupPackTab body. Reads the same two endpoints the pack
+ * itself uses (/api/tenants/[id] for the tenant record, /api/tenants/[id]/forms
+ * for the Reliance pack JSON, /api/files?entity=tenant for uploads) and
+ * counts the slots three ways:
+ *   · digitally filled (the form has been saved — paper never needed)
+ *   · paper uploaded (a scanned copy is on file)
+ *   · still outstanding
+ * The "Print the full dossier" button mirrors the existing /tenants/[id]/print
+ * route, kept big so it's the first thing on the final step of the wizard.
+ */
+function PackProgressStrip({ tenantId }: { tenantId: string }) {
+  const [digital, setDigital] = useState<SignupDigitalCtx>({ tenant: null, pack: null });
+  const [docNames, setDocNames] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const [tR, fR, filesR] = await Promise.all([
+          fetch(`/api/tenants/${tenantId}`, { cache: "no-store" }),
+          fetch(`/api/tenants/${tenantId}/forms`, { cache: "no-store" }),
+          fetch(`/api/files?entity=tenant&id=${tenantId}`, { cache: "no-store" }),
+        ]);
+        const tenant = tR.ok ? await tR.json() : null;
+        const forms = fR.ok ? ((await fR.json()) as Array<{ template_id?: string; data?: unknown }>) : [];
+        const packRow = forms.find((f) => f.template_id === "reliance-intake-pack");
+        const pack = packRow && packRow.data ? (packRow.data as SignupDigitalCtx["pack"]) : null;
+        const files = filesR.ok ? ((await filesR.json()) as { items?: Array<{ kind?: string; blobId?: string; name?: string }> }) : { items: [] };
+        const names = (files.items ?? [])
+          .filter((f) => f.kind === "document" && f.blobId && typeof f.name === "string")
+          .map((f) => f.name as string);
+        if (alive) {
+          setDigital({ tenant, pack });
+          setDocNames(names);
+        }
+      } catch { /* non-fatal — strip just hides if load fails */ }
+    })();
+    return () => { alive = false; };
+  }, [tenantId]);
+
+  const ctx: SignupDigitalCtx = digital;
+  const allSlots: SignupSlot[] = SIGNUP_SECTIONS.flatMap((s) => s.slots);
+  const totalSlots = allSlots.length;
+  const uploadedCount = allSlots.filter((sl) => docNames.some((n) => slotMatches(sl, n))).length;
+  const digitalCount = allSlots.filter((sl) => slotCompleteDigitally(sl, ctx)).length;
+  // A slot is "on file" either way; dedupe when a slot has BOTH a digital
+  // save and an uploaded copy so the completion count can't exceed total.
+  const onFileCount = allSlots.filter((sl) => slotCompleteDigitally(sl, ctx) || docNames.some((n) => slotMatches(sl, n))).length;
+  const outstanding = Math.max(totalSlots - onFileCount, 0);
+
+  return (
+    <div
+      style={{
+        marginTop: 20,
+        marginBottom: 16,
+        padding: "14px 18px",
+        borderRadius: 12,
+        background: "var(--navy)",
+        color: "#F8F4EF",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 16,
+        flexWrap: "wrap",
+      }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1, minWidth: 260 }}>
+        <strong style={{ fontSize: 14 }}>
+          You&apos;ve completed {onFileCount} of {totalSlots} intake slots
+        </strong>
+        <span style={{ fontSize: 12, color: "#C7CFDD", fontFamily: "'JetBrains Mono', monospace" }}>
+          {digitalCount} digital forms filled &middot; {uploadedCount} paper documents uploaded &middot; {outstanding} still outstanding
+        </span>
+      </div>
+      <Link
+        href={`/tenants/${tenantId}/print`}
+        target="_blank"
+        style={{
+          padding: "10px 18px",
+          borderRadius: 8,
+          background: "var(--amber)",
+          color: "var(--navy)",
+          textDecoration: "none",
+          fontWeight: 700,
+          fontSize: 13,
+          whiteSpace: "nowrap",
+        }}
+      >
+        🖨 Print the full dossier
+      </Link>
     </div>
   );
 }
