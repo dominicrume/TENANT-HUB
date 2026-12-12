@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, writeWithAudit, deleteMedia, deleteDocumentBlob, type FileEntity } from "@tenant-hub/db";
+import { db, writeWithAudit, type FileEntity } from "@tenant-hub/db";
 import { toSafeErrorMessage } from "../../../../lib/safe-error";
 import { fileAuth, isUuid, entityOwned } from "../../../../lib/files-auth";
 
@@ -9,12 +9,12 @@ type Table = "entity_media" | "tenant_documents" | "property_documents" | "landl
 const TABLES: Table[] = ["entity_media", "tenant_documents", "property_documents", "landlord_documents"];
 const entityOf = (t: Table): FileEntity => (t === "tenant_documents" ? "tenant" : t === "landlord_documents" ? "landlord" : "property");
 
-/** Which org does this metadata row belong to, and what blob does it point at. */
+/** Which org does this metadata row belong to, and what blob does it point at — LIVE rows only (soft-delete 077). */
 async function locate(table: Table, id: string, orgId: string): Promise<{ blobId: string | null; entityId: string } | null> {
-  const sql = table === "entity_media" ? "SELECT blob_id, entity_id FROM entity_media WHERE id = $1 AND org_id = $2"
-    : table === "tenant_documents" ? "SELECT d.blob_id, d.tenant_id AS entity_id FROM tenant_documents d JOIN tenants t ON t.id = d.tenant_id WHERE d.id = $1 AND t.org_id = $2"
-    : table === "property_documents" ? "SELECT blob_id, property_id AS entity_id FROM property_documents WHERE id = $1 AND org_id = $2"
-    : "SELECT blob_id, landlord_id AS entity_id FROM landlord_documents WHERE id = $1 AND org_id = $2";
+  const sql = table === "entity_media" ? "SELECT blob_id, entity_id FROM entity_media WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL"
+    : table === "tenant_documents" ? "SELECT d.blob_id, d.tenant_id AS entity_id FROM tenant_documents d JOIN tenants t ON t.id = d.tenant_id WHERE d.id = $1 AND t.org_id = $2 AND d.deleted_at IS NULL"
+    : table === "property_documents" ? "SELECT blob_id, property_id AS entity_id FROM property_documents WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL"
+    : "SELECT blob_id, landlord_id AS entity_id FROM landlord_documents WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL";
   const r = await db().query<{ blob_id: string | null; entity_id: string }>(sql, [id, orgId]);
   return r.rows[0] ? { blobId: r.rows[0].blob_id, entityId: r.rows[0].entity_id } : null;
 }
@@ -52,7 +52,19 @@ export async function PATCH(req: Request) {
   }
 }
 
-/** DELETE ?table=&id= — removes the row AND its bytes (an audit row records the removal, with who and when). */
+/**
+ * DELETE ?table=&id= — SOFT-DELETE (migration 077, commit 166).
+ *
+ * The row and the blob bytes stay in place; deleted_at / deleted_by are
+ * stamped on the metadata row and it drops out of every default listing.
+ * An admin can restore from /paperwork/trash within 90 days; the retention
+ * sweep in /api/files/upload hard-deletes rows that have been in the trash
+ * longer than that.
+ *
+ * Before this: the row and the blob were hard-deleted on the request path
+ * — one wrong click on a signed Reliance booklet and the file was gone
+ * forever. The audit note survived but the file it described didn't.
+ */
 export async function DELETE(req: Request) {
   const url = new URL(req.url);
   const table = url.searchParams.get("table") as Table | null;
@@ -64,19 +76,18 @@ export async function DELETE(req: Request) {
     const row = await locate(table, id, guard.orgId);
     if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
     if (!(await entityOwned(entityOf(table), row.entityId, guard.auth))) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    if (table === "entity_media") {
-      await deleteMedia(db(), { id, orgId: guard.orgId });
-    } else {
-      await db().query(`DELETE FROM ${table} WHERE id = $1`, [id]);
-    }
-    if (row.blobId) await deleteDocumentBlob(db(), { id: row.blobId, orgId: guard.orgId });
-    // The hash chain keeps a record of the removal itself (what, who, when) even though the row is gone.
+
+    const now = new Date().toISOString();
+    const record: Record<string, unknown> = { id, deleted_at: now, deleted_by: guard.auth.actor.user_id };
     await writeWithAudit({
-      table: "documents",
-      record: { org_id: guard.orgId, kind: "file_removed", title: `Removed ${table.replace("_", " ")} ${id}`, body: `blob ${row.blobId ?? "none"} removed by ${guard.auth.actor.user_name}`, related_table: table, related_id: id } as Record<string, unknown>,
-      action: "CREATE", org_id: guard.orgId, ...guard.auth.actor,
-    }).catch(() => {});
-    return NextResponse.json({ ok: true });
+      table,
+      record,
+      action: "DELETE",
+      org_id: guard.orgId,
+      ...(table === "tenant_documents" ? { tenant_id: row.entityId } : {}),
+      ...guard.auth.actor,
+    });
+    return NextResponse.json({ ok: true, softDeleted: true });
   } catch (err) {
     return NextResponse.json({ error: toSafeErrorMessage(err) }, { status: 500 });
   }

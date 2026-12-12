@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, writeWithAudit, insertDocumentBlob, deleteDocumentBlob, MAX_DOCUMENT_BYTES } from "@tenant-hub/db";
+import { db, writeWithAudit, insertDocumentBlob, MAX_DOCUMENT_BYTES } from "@tenant-hub/db";
 import { getApiAuth } from "../../../lib/api-auth";
 import { toSafeErrorMessage } from "../../../lib/safe-error";
 import { looksLikePropertyDocument } from "../../../lib/document-types";
@@ -34,9 +34,11 @@ export async function GET(req: Request) {
     // my org" check for the tenantId the caller supplied. Bytes are never
     // selected here — only the metadata list.
     const r = await db().query<TenantDocRow>(
+      // Soft-deleted rows (077, commit 166) stay out of the default list —
+      // they sit in /paperwork/trash until the 90-day retention sweep.
       `SELECT td.id, td.tenant_id, td.name, td.blob_id, td.uploaded_by, td.created_at FROM tenant_documents td
        JOIN tenants t ON t.id = td.tenant_id
-       WHERE td.tenant_id = $1 AND t.org_id = $2
+       WHERE td.tenant_id = $1 AND t.org_id = $2 AND td.deleted_at IS NULL
        ORDER BY td.created_at DESC`,
       [tenantId, auth.actor.org_id],
     );
@@ -119,7 +121,7 @@ export async function DELETE(req: Request) {
     const docR = await db().query<{ blob_id: string | null; tenant_id: string }>(
       `SELECT td.blob_id, td.tenant_id FROM tenant_documents td
        JOIN tenants t ON t.id = td.tenant_id
-       WHERE td.id = $1 AND t.org_id = $2`,
+       WHERE td.id = $1 AND t.org_id = $2 AND td.deleted_at IS NULL`,
       [id, auth.actor.org_id],
     );
     const doc = docR.rows[0];
@@ -128,14 +130,20 @@ export async function DELETE(req: Request) {
     const inScope = await isTenantInScope((sql, p) => db().query(sql, p), auth, doc.tenant_id);
     if (!inScope) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    // Hard delete — tenant_documents has no soft-delete column and
-    // writeWithAudit only upserts, it never removes a row (pre-existing H1
-    // gap on this one route, not introduced here).
-    await db().query(
-      "DELETE FROM tenant_documents WHERE id = $1 AND tenant_id IN (SELECT id FROM tenants WHERE org_id = $2)",
-      [id, auth.actor.org_id],
-    );
-    if (doc.blob_id) await deleteDocumentBlob(db(), { id: doc.blob_id, orgId: auth.actor.org_id });
+    // Soft-delete (077, commit 166): the row and the blob stay in place
+    // for 90 days so an admin can restore from /paperwork/trash. The old
+    // "DELETE FROM tenant_documents … deleteDocumentBlob" pair was the
+    // cause of the one-wrong-click data loss this commit fixes.
+    await writeWithAudit({
+      table: "tenant_documents",
+      record: { id, deleted_at: new Date().toISOString(), deleted_by: auth.actor.user_id } as Record<string, unknown>,
+      action: "DELETE",
+      org_id: auth.actor.org_id,
+      tenant_id: doc.tenant_id,
+      user_id: auth.actor.user_id,
+      user_name: auth.actor.user_name,
+      user_role: auth.actor.user_role,
+    });
 
     return NextResponse.json({ success: true });
   } catch (err) {

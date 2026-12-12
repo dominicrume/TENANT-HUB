@@ -12,7 +12,8 @@ export const GET = withRouteHandler({ resource: "properties", action: "read" }, 
 
   try {
     const docR = await db().query<{ blob_id: string | null; property_id: string }>(
-      "SELECT blob_id, property_id FROM property_documents WHERE id = $1 AND org_id = $2",
+      // Deleted rows (077) are only reachable from the admin trash view.
+      "SELECT blob_id, property_id FROM property_documents WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL",
       [params.id, auth.actor.org_id],
     );
     const doc = docR.rows[0];

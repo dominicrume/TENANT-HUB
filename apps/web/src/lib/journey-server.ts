@@ -26,7 +26,7 @@ export async function journeysForOrg(orgId: string, onlyTenantId?: string): Prom
   const ids = tenants.rows.map((t) => t.id);
 
   const [docs, ticks, leads] = await Promise.all([
-    db().query<{ tenant_id: string; name: string }>("SELECT tenant_id, name FROM tenant_documents WHERE tenant_id = ANY($1) AND blob_id IS NOT NULL", [ids]),
+    db().query<{ tenant_id: string; name: string }>("SELECT tenant_id, name FROM tenant_documents WHERE tenant_id = ANY($1) AND blob_id IS NOT NULL AND deleted_at IS NULL", [ids]),
     db().query<{ tenant_id: string; station: StationKey; done_at: string | null; done_by: string | null; assigned_to: string | null; note: string | null }>("SELECT tenant_id, station, done_at, done_by, assigned_to, note FROM tenant_stations WHERE tenant_id = ANY($1)", [ids]),
     db().query<{ tenant_id: string; stage: string; viewing_at: string | null }>("SELECT tenant_id, stage, viewing_at FROM leads WHERE tenant_id = ANY($1)", [ids]).catch(() => ({ rows: [] as Array<{ tenant_id: string; stage: string; viewing_at: string | null }> })),
   ]);

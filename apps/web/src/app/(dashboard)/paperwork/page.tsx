@@ -16,8 +16,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import type { PaperworkRow, PaperworkCell } from "../../api/paperwork/route";
 import { formatShortDate } from "../../../lib/format";
+import { useAuth } from "../../../contexts/AuthContext";
 
 type Status = PaperworkCell["status"];
 
@@ -54,6 +56,7 @@ function sortKey(f: FlatCert): number {
 }
 
 export default function PaperworkPage() {
+  const { profile } = useAuth();
   const [rows, setRows] = useState<PaperworkRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -192,10 +195,24 @@ export default function PaperworkPage() {
 
   return (
     <div style={{ padding: "1.75rem", maxWidth: 1180 }}>
-      <h1 style={{ marginBottom: 6 }}>Paperwork</h1>
-      <p className="muted" style={{ marginTop: 0, marginBottom: 20, maxWidth: 720 }}>
-        Every certificate the portfolio needs, sorted by what&apos;s about to lapse. Click a row to add dates, record the issuer, or chase the landlord.
-      </p>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
+        <div>
+          <h1 style={{ marginBottom: 6 }}>Paperwork</h1>
+          <p className="muted" style={{ marginTop: 0, marginBottom: 20, maxWidth: 720 }}>
+            Every certificate the portfolio needs, sorted by what&apos;s about to lapse. Click a row to add dates, record the issuer, or chase the landlord.
+          </p>
+        </div>
+        {profile?.role === "admin" && (
+          <Link
+            href="/paperwork/trash"
+            className="btn ghost sm"
+            style={{ whiteSpace: "nowrap", textDecoration: "none" }}
+            title="Admin-only · restore deleted files from the last 90 days"
+          >
+            🗂️ Trash
+          </Link>
+        )}
+      </div>
 
       {notice && (
         <div role="status" style={{ background: "rgba(46,158,107,.12)", color: "var(--live)", padding: "10px 14px", borderRadius: 10, marginBottom: 14, fontWeight: 600 }}>

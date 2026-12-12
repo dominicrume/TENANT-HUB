@@ -44,12 +44,14 @@ export const GET = withRouteHandler({ resource: "properties", action: "read" }, 
 
   try {
     const r = await db().query<PropertyDocumentRow & { landlord_name: string | null }>(
+      // Soft-deleted rows (077, commit 166) stay out of the property's
+      // default list — they live in the admin trash view.
       `SELECT pd.id, pd.org_id, pd.property_id, pd.document_type, pd.blob_id, pd.status,
               pd.requested_from_landlord_id, pd.requested_at, pd.notified_at, pd.received_at, pd.uploaded_by, pd.created_at,
               l.name AS landlord_name
        FROM property_documents pd
        LEFT JOIN landlords l ON l.id = pd.requested_from_landlord_id
-       WHERE pd.property_id = $1 AND pd.org_id = $2
+       WHERE pd.property_id = $1 AND pd.org_id = $2 AND pd.deleted_at IS NULL
        ORDER BY pd.created_at DESC`,
       [propertyId, auth.actor.org_id],
     );

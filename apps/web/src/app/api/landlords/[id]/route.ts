@@ -32,9 +32,10 @@ export const GET = withRouteHandler({ resource: "properties", action: "read" }, 
                 (SELECT count(*) FROM tenancies t JOIN units u ON u.id = t.unit_id WHERE u.property_id = p.id AND t.status = 'active') AS occupied_count
          FROM properties p WHERE p.landlord_id = $1 AND p.org_id = $2 ORDER BY p.name`, [params.id, orgId]),
       db().query<{ id: string; document_type: string; status: string; requested_at: string | null; notified_at: string | null; received_at: string | null; property_id: string; property_name: string }>(
+        // Soft-deleted rows (077) stay out of the landlord's own view.
         `SELECT pd.id, pd.document_type, pd.status, pd.requested_at, pd.notified_at, pd.received_at, pd.property_id, p.name AS property_name
          FROM property_documents pd JOIN properties p ON p.id = pd.property_id
-         WHERE pd.requested_from_landlord_id = $1 AND pd.org_id = $2 ORDER BY pd.created_at DESC`, [params.id, orgId]),
+         WHERE pd.requested_from_landlord_id = $1 AND pd.org_id = $2 AND pd.deleted_at IS NULL ORDER BY pd.created_at DESC`, [params.id, orgId]),
       db().query<{ count: string }>(
         `SELECT count(DISTINCT t.tenant_id) AS count FROM tenancies t JOIN units u ON u.id = t.unit_id JOIN properties p ON p.id = u.property_id
          WHERE p.landlord_id = $1 AND p.org_id = $2 AND t.status = 'active'`, [params.id, orgId]),
@@ -56,7 +57,7 @@ export const GET = withRouteHandler({ resource: "properties", action: "read" }, 
       db().query<{ id: string; document_type: string; received_at: string | Date | null; notified_at: string | Date | null; property_name: string }>(
         `SELECT pd.id, pd.document_type, pd.received_at, pd.notified_at, p.name AS property_name
          FROM property_documents pd JOIN properties p ON p.id = pd.property_id
-         WHERE pd.requested_from_landlord_id = $1 AND pd.org_id = $2 AND (pd.received_at >= (CURRENT_DATE - INTERVAL '60 days') OR pd.notified_at >= (CURRENT_DATE - INTERVAL '60 days'))
+         WHERE pd.requested_from_landlord_id = $1 AND pd.org_id = $2 AND pd.deleted_at IS NULL AND (pd.received_at >= (CURRENT_DATE - INTERVAL '60 days') OR pd.notified_at >= (CURRENT_DATE - INTERVAL '60 days'))
          ORDER BY COALESCE(pd.received_at, pd.notified_at) DESC LIMIT 10`, [params.id, orgId]).catch(() => ({ rows: [] })),
       db().query<{ id: string; cert_name: string; expires_on: string | Date | null; issued_on: string | Date | null; property_name: string }>(
         `SELECT c.id, ct.name AS cert_name, c.expires_on, c.issued_on, p.name AS property_name
