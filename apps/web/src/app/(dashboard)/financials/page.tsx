@@ -7,12 +7,18 @@
  * export that drops every row of every table into a single file the
  * accountant can open in Excel. The ledger (every charge and payment) is
  * one click away.
+ *
+ * 164 — a month picker across the top and a Close Month workflow for
+ * admins: closing a month writes a financial_period_locks row (migration
+ * 075) which the BEFORE INSERT/UPDATE trigger uses to refuse back-dated
+ * payments slipping into a sealed month.
  */
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { formatMoney, formatShortDate } from "../../../lib/format";
+import { useAuth } from "../../../contexts/AuthContext";
 
 interface Fin {
   monthStart: string;
@@ -39,14 +45,54 @@ interface Fin {
   recentPayments: Array<{ id: string; amount: number; payment_type: string; payment_date: string; full_name: string; tenant_id: string }>;
 }
 
+interface Lock { id: string; period_month: string; locked_at: string; locked_by: string | null; locked_by_name: string | null; note: string | null }
+
+function firstOfThisMonth(): string {
+  const d = new Date(); d.setDate(1);
+  return d.toISOString().slice(0, 10);
+}
+function shiftMonth(ym1: string, delta: number): string {
+  const [y, m] = ym1.split("-").map(Number);
+  const d = new Date(Date.UTC(y!, (m! - 1) + delta, 1));
+  return d.toISOString().slice(0, 10);
+}
+
 export default function FinancialsPage() {
+  const { profile } = useAuth();
   const [data, setData] = useState<Fin | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    fetch("/api/financials").then(async (r) => { const b = await r.json().catch(() => null); if (!r.ok) setError(b?.error ?? "Couldn't load"); else setData(b); }).catch(() => setError("Could not reach the server."));
-  }, []);
+  const [selectedMonth, setSelectedMonth] = useState<string>(firstOfThisMonth());
+  const [locks, setLocks] = useState<Lock[]>([]);
+  const [modalOpen, setModalOpen] = useState<boolean>(false);
 
-  const monthName = useMemo(() => data ? new Date(data.monthStart + "T00:00:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" }) : "", [data]);
+  // Fetch the financials for the chosen month. Re-runs when the picker
+  // moves; a change-month refresh never blanks a populated page (H8).
+  useEffect(() => {
+    let cancelled = false;
+    setError(null);
+    fetch(`/api/financials?month=${encodeURIComponent(selectedMonth)}`).then(async (r) => {
+      const b = await r.json().catch(() => null);
+      if (cancelled) return;
+      if (!r.ok) setError(b?.error ?? "Couldn't load"); else setData(b);
+    }).catch(() => { if (!cancelled) setError("Could not reach the server."); });
+    return () => { cancelled = true; };
+  }, [selectedMonth]);
+
+  // Which months are already locked? Fetched once per page load, re-fetched after a close.
+  const loadLocks = useCallback(() => {
+    fetch("/api/financials/close-month").then(async (r) => {
+      const b = await r.json().catch(() => null);
+      if (r.ok && b?.locks) setLocks(b.locks as Lock[]);
+    }).catch(() => { /* a user who can't see locks still gets the page */ });
+  }, []);
+  useEffect(() => { loadLocks(); }, [loadLocks]);
+
+  const monthName = useMemo(() => data ? new Date(data.monthStart + "T00:00:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" }) : new Date(selectedMonth + "T00:00:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" }), [data, selectedMonth]);
+  const selectedName = useMemo(() => new Date(selectedMonth + "T00:00:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" }), [selectedMonth]);
+  const today = firstOfThisMonth();
+  const isPast = selectedMonth < today;
+  const isAdmin = profile?.role === "admin";
+  const activeLock = useMemo(() => locks.find((l) => l.period_month.slice(0, 10) === selectedMonth) ?? null, [locks, selectedMonth]);
 
   if (error) return <div style={{ padding: "1.75rem" }}><p style={{ color: "var(--brick)" }}>{error}</p></div>;
   if (!data) return <div style={{ padding: "1.75rem" }}><p className="muted">Adding it up…</p></div>;
@@ -101,7 +147,62 @@ export default function FinancialsPage() {
           <Link href="/ledger" className="rel sm">Record a payment</Link>
         </div>
       </div>
-      <p className="sub">Rent roll, {monthName} so far, and who owes what — by landlord and by property. Export the lot for your accountant any time.</p>
+
+      {/* 164 — month picker + Close Month control. Prev/next chevrons bracket a
+          month/year <select>; everything downstream (totals, rent band, aged,
+          the trend row) honours selectedMonth. Right-side slot shows either
+          the Locked badge (amber pill, padlock + who/when) or the Close month
+          button (navy bg, amber text), depending on role + lock state. */}
+      <MonthPicker selected={selectedMonth} onChange={setSelectedMonth} />
+      <div className="ch" style={{ padding: 0, marginBottom: 12, border: "none", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ color: "var(--navy)", fontWeight: 600, fontFamily: "Sora, system-ui, sans-serif" }}>Period</span>
+          <span style={{ color: "var(--slate)", fontFamily: "Sora, system-ui, sans-serif" }}>{selectedName}</span>
+        </div>
+        <div>
+          {activeLock ? (
+            <span
+              title={activeLock.note ?? undefined}
+              style={{
+                display: "inline-flex", alignItems: "center", gap: 6,
+                padding: "4px 10px", borderRadius: 999,
+                background: "rgba(232,168,76,.15)",
+                color: "var(--navy)",
+                fontFamily: "Sora, system-ui, sans-serif",
+                fontSize: 12.5, fontWeight: 600,
+                border: "1px solid rgba(232,168,76,.5)",
+              }}
+            >
+              <span aria-hidden="true">🔒</span>
+              Locked on {new Date(activeLock.locked_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+              {activeLock.locked_by_name ? ` by ${activeLock.locked_by_name}` : ""}
+            </span>
+          ) : isAdmin && isPast ? (
+            <button
+              type="button"
+              onClick={() => setModalOpen(true)}
+              style={{
+                padding: "6px 14px", borderRadius: 8,
+                background: "var(--navy)", color: "var(--amber)",
+                border: "1px solid var(--navy)",
+                fontFamily: "Sora, system-ui, sans-serif",
+                fontWeight: 600, fontSize: 13, cursor: "pointer",
+              }}
+            >Close month</button>
+          ) : null}
+        </div>
+      </div>
+
+      <p className="sub">Rent roll, {monthName}, and who owes what — by landlord and by property. Export the lot for your accountant any time.</p>
+
+      {modalOpen && (
+        <CloseMonthModal
+          periodMonth={selectedMonth}
+          periodName={selectedName}
+          onClose={() => setModalOpen(false)}
+          onClosed={() => { setModalOpen(false); loadLocks(); }}
+        />
+      )}
 
       {empty && (
         <section className="card" style={{ marginBottom: 18 }}>
@@ -267,3 +368,194 @@ const th: React.CSSProperties = { padding: "10px 14px", fontWeight: 600, whiteSp
 const thR: React.CSSProperties = { ...th, textAlign: "right" };
 const td: React.CSSProperties = { padding: "10px 14px" };
 const tdR: React.CSSProperties = { ...td, textAlign: "right", fontFamily: "'JetBrains Mono', monospace" };
+
+/**
+ * 164 — MonthPicker. Prev/next chevrons bracket a month/year dropdown.
+ * Options go from 24 months ago to 3 months into the future so edits to
+ * the near future still work; the picker clamps to this range on prev/next.
+ * Left-aligned navy label and Sora font everywhere — no Tailwind blue/red.
+ */
+function MonthPicker({ selected, onChange }: { selected: string; onChange: (ym: string) => void }) {
+  const options = useMemo(() => {
+    const out: Array<{ value: string; label: string }> = [];
+    const today = new Date(); today.setDate(1);
+    for (let i = -24; i <= 3; i++) {
+      const d = new Date(Date.UTC(today.getFullYear(), today.getMonth() + i, 1));
+      const value = d.toISOString().slice(0, 10);
+      const label = d.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+      out.push({ value, label });
+    }
+    return out;
+  }, []);
+  const minV = options[0]!.value;
+  const maxV = options[options.length - 1]!.value;
+  const nav = (delta: number) => {
+    const [y, m] = selected.split("-").map(Number);
+    const next = new Date(Date.UTC(y!, (m! - 1) + delta, 1)).toISOString().slice(0, 10);
+    if (next < minV || next > maxV) return;
+    onChange(next);
+  };
+  const atMin = selected <= minV;
+  const atMax = selected >= maxV;
+  const chev: React.CSSProperties = {
+    width: 32, height: 32, display: "inline-flex", alignItems: "center", justifyContent: "center",
+    borderRadius: 8, border: "1px solid var(--line, #e5e1dc)", background: "var(--surface, #fff)",
+    color: "var(--navy)", cursor: "pointer", fontFamily: "Sora, system-ui, sans-serif",
+  };
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+      <button type="button" aria-label="Previous month" onClick={() => nav(-1)} disabled={atMin} style={{ ...chev, opacity: atMin ? 0.4 : 1 }}>‹</button>
+      <select
+        aria-label="Period"
+        value={selected}
+        onChange={(e) => onChange(e.target.value)}
+        style={{
+          padding: "6px 12px", borderRadius: 8,
+          border: "1px solid var(--line, #e5e1dc)", background: "var(--surface, #fff)",
+          color: "var(--navy)", fontFamily: "Sora, system-ui, sans-serif",
+          fontSize: 14, fontWeight: 500,
+        }}
+      >
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      <button type="button" aria-label="Next month" onClick={() => nav(1)} disabled={atMax} style={{ ...chev, opacity: atMax ? 0.4 : 1 }}>›</button>
+    </div>
+  );
+}
+
+/**
+ * 164 — CloseMonthModal. Requires the admin to re-type "<Month YYYY>" to
+ * arm the primary button, then POSTs /api/financials/close-month. The
+ * backend is idempotent, so a double-submit never breaks: a replay just
+ * returns { alreadyLocked: true }.
+ */
+function CloseMonthModal({
+  periodMonth, periodName, onClose, onClosed,
+}: {
+  periodMonth: string; periodName: string;
+  onClose: () => void; onClosed: () => void;
+}) {
+  const [confirm, setConfirm] = useState<string>("");
+  const [note, setNote] = useState<string>("");
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [err, setErr] = useState<string | null>(null);
+  const armed = confirm.trim() === periodName;
+
+  async function submit() {
+    if (!armed || submitting) return;
+    setSubmitting(true); setErr(null);
+    try {
+      const r = await fetch("/api/financials/close-month", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ period_month: periodMonth, note: note.trim() || undefined }),
+      });
+      const b = await r.json().catch(() => null);
+      if (!r.ok) { setErr(b?.error ?? "Could not close the month."); return; }
+      onClosed();
+    } catch {
+      setErr("Could not reach the server.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Close ${periodName}`}
+      style={{
+        position: "fixed", inset: 0, zIndex: 50,
+        background: "rgba(15,28,46,.5)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        padding: 16,
+      }}
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: "100%", maxWidth: 480,
+          background: "var(--surface, #fff)", color: "var(--navy)",
+          borderRadius: 12, padding: 22,
+          fontFamily: "Sora, system-ui, sans-serif",
+          boxShadow: "0 20px 50px rgba(15,28,46,.25)",
+        }}
+      >
+        <h3 style={{ margin: "0 0 10px 0", color: "var(--navy)" }}>Close {periodName}</h3>
+        <p style={{ margin: "0 0 14px 0", color: "var(--slate)", fontSize: 14, lineHeight: 1.5 }}>
+          Closing {periodName} prevents any back-dated edits for that month. This cannot
+          be undone without a database admin.
+        </p>
+
+        <label style={{ display: "block", marginBottom: 10 }}>
+          <span style={{ display: "block", fontSize: 13, color: "var(--navy)", marginBottom: 4 }}>
+            Type <b>{periodName}</b> to confirm:
+          </span>
+          <input
+            autoFocus
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            placeholder={periodName}
+            style={{
+              width: "100%", padding: "8px 10px", borderRadius: 8,
+              border: "1px solid var(--line, #e5e1dc)",
+              background: "var(--cream, #F8F4EF)", color: "var(--navy)",
+              fontFamily: "Sora, system-ui, sans-serif", fontSize: 14,
+            }}
+          />
+        </label>
+
+        <label style={{ display: "block", marginBottom: 14 }}>
+          <span style={{ display: "block", fontSize: 13, color: "var(--navy)", marginBottom: 4 }}>
+            Note (optional)
+          </span>
+          <textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            rows={3}
+            maxLength={500}
+            style={{
+              width: "100%", padding: "8px 10px", borderRadius: 8,
+              border: "1px solid var(--line, #e5e1dc)",
+              background: "var(--cream, #F8F4EF)", color: "var(--navy)",
+              fontFamily: "Sora, system-ui, sans-serif", fontSize: 14,
+              resize: "vertical",
+            }}
+          />
+        </label>
+
+        {err && <p style={{ color: "var(--brick, #b24a31)", fontSize: 13, margin: "0 0 10px 0" }}>{err}</p>}
+
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            style={{
+              padding: "8px 14px", borderRadius: 8,
+              background: "transparent", color: "var(--navy)",
+              border: "1px solid var(--line, #e5e1dc)",
+              fontFamily: "Sora, system-ui, sans-serif", fontWeight: 500,
+              cursor: submitting ? "not-allowed" : "pointer",
+            }}
+          >Cancel</button>
+          <button
+            type="button"
+            onClick={submit}
+            disabled={!armed || submitting}
+            style={{
+              padding: "8px 16px", borderRadius: 8,
+              background: "var(--amber, #E8A84C)", color: "var(--navy)",
+              border: "1px solid var(--amber, #E8A84C)",
+              fontFamily: "Sora, system-ui, sans-serif", fontWeight: 600,
+              cursor: (armed && !submitting) ? "pointer" : "not-allowed",
+              opacity: (armed && !submitting) ? 1 : 0.5,
+            }}
+          >{submitting ? "Closing…" : "Close month"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
