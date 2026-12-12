@@ -20,14 +20,16 @@ import { db } from "@tenant-hub/db";
 import { getApiAuth } from "../../../../lib/api-auth";
 import { toSafeErrorMessage } from "../../../../lib/safe-error";
 import { landlordScope } from "../../../../lib/landlord-scope";
+import {
+  buildCsv,
+  csvEscape,
+  penceToPoundStr,
+  type PropertyVoid,
+  type ReportPayload,
+  type ReportRow,
+} from "../../../../lib/monthly-council-csv";
 
 export const dynamic = "force-dynamic";
-
-/** Pence to pound-string (two decimals), no currency symbol — for CSV. */
-function penceToPoundStr(p: number | null | undefined): string {
-  if (p === null || p === undefined) return "";
-  return (Number(p) / 100).toFixed(2);
-}
 
 function parseMonth(input: string | null): { start: string; next: string; label: string } | null {
   if (!input) return null;
@@ -65,47 +67,6 @@ function overlapDays(
   const e = tEnd && tEnd < mEnd ? tEnd : mEnd;
   if (e <= s) return 0;
   return daysBetween(s, e);
-}
-
-interface ReportRow {
-  tenant_id: string;
-  tenant_name: string;
-  dob: string | null;
-  nino: string | null;
-  property_id: string | null;
-  property_name: string | null;
-  unit_id: string | null;
-  room_reference: string | null;
-  hb_claimed_pence: number;
-  hb_received_pence: number;
-  variance_pence: number;
-  support_minutes: number;
-  support_hours: number; // decimal rounded to 2
-  voids_days: number; // per the row's room
-}
-
-interface PropertyVoid {
-  property_id: string;
-  property_name: string;
-  total_days: number;
-  void_days: number;
-  occupied_days: number;
-}
-
-interface ReportPayload {
-  month: string;
-  month_label: string;
-  landlord_id: string | null;
-  landlord_name: string | null;
-  rows: ReportRow[];
-  property_voids: PropertyVoid[];
-  totals: {
-    hb_claimed_pence: number;
-    hb_received_pence: number;
-    variance_pence: number;
-    support_hours: number;
-    voids_days: number;
-  };
 }
 
 export async function GET(req: Request) {
@@ -369,62 +330,6 @@ export async function GET(req: Request) {
     console.error("[monthly-council:GET]", err);
     return NextResponse.json({ error: toSafeErrorMessage(err) }, { status: 500 });
   }
-}
-
-/** CSV with proper RFC-4180 escaping: quotes, commas, newlines. */
-export function csvEscape(v: unknown): string {
-  if (v === null || v === undefined) return "";
-  const s = String(v);
-  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
-}
-
-export function buildCsv(payload: ReportPayload): string {
-  const headers = [
-    "Tenant",
-    "DOB",
-    "NINO",
-    "Property",
-    "Room",
-    "HB claimed (£)",
-    "HB received (£)",
-    "Variance (£)",
-    "Support hours",
-    "Voids (days)",
-  ];
-  const lines = [headers.map(csvEscape).join(",")];
-  for (const r of payload.rows) {
-    lines.push(
-      [
-        r.tenant_name,
-        r.dob ?? "",
-        r.nino ?? "",
-        r.property_name ?? "",
-        r.room_reference ?? "",
-        penceToPoundStr(r.hb_claimed_pence),
-        penceToPoundStr(r.hb_received_pence),
-        penceToPoundStr(r.variance_pence),
-        r.support_hours.toFixed(2),
-        String(r.voids_days),
-      ].map(csvEscape).join(","),
-    );
-  }
-  // Totals row — visible at the bottom of the CSV (BCC reads this in Excel).
-  lines.push(
-    [
-      "TOTAL",
-      "",
-      "",
-      "",
-      "",
-      penceToPoundStr(payload.totals.hb_claimed_pence),
-      penceToPoundStr(payload.totals.hb_received_pence),
-      penceToPoundStr(payload.totals.variance_pence),
-      payload.totals.support_hours.toFixed(2),
-      String(payload.totals.voids_days),
-    ].map(csvEscape).join(","),
-  );
-  return lines.join("\r\n") + "\r\n";
 }
 
 function csvResponse(payload: ReportPayload): Response {

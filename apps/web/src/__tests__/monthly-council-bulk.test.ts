@@ -12,7 +12,7 @@
  *                  with doubled-up inner quotes.
  */
 import { describe, it, expect } from "vitest";
-import { buildCsv, csvEscape } from "../app/api/reports/monthly-council/route";
+import { buildCsv, csvEscape } from "../lib/monthly-council-csv";
 
 describe("Monthly council bulk report — auth guard", () => {
   it("GET returns 401 unauthenticated (not 500)", async () => {
