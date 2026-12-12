@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, writeWithAudit } from "@tenant-hub/db";
+import { db, writeWithAudit, writeAudit } from "@tenant-hub/db";
 import { withRouteHandler } from "../../../../lib/api-handler";
 import { toSafeErrorMessage } from "../../../../lib/safe-error";
 import { landlordScope } from "../../../../lib/landlord-scope";
@@ -95,9 +95,25 @@ export const PATCH = withRouteHandler({ resource: "tenants", action: "update" },
           (data as { session_id?: string | null }).session_id = sessionId;
         }
       }
-    } catch {
-      // Best-effort: the diary tick itself succeeded. Swallow and move on;
-      // the session can be created by hand if the auto-create failed.
+    } catch (err) {
+      // 167 / F2 — the diary tick is already committed, but the matching
+      // session couldn't be auto-created. Record the failure in the audit
+      // log so a silent sync stall doesn't vanish; writeAudit is
+      // best-effort and won't rethrow.
+      const d = data as { tenant_id?: string | null; id?: string };
+      if (d.tenant_id) {
+        await writeAudit({
+          tenantId: d.tenant_id,
+          kind: "sessions_diary_sync",
+          summary: "diary→session sync failed",
+          payload: { direction: "diary_to_session", diaryEntryId: d.id ?? id, err: String(err) },
+          userId: auth.actor.user_id,
+          userName: auth.actor.user_name,
+          userRole: auth.actor.user_role,
+          recordId: d.id ?? id,
+          tableName: "diary_entries",
+        });
+      }
     }
 
     return NextResponse.json(data);
