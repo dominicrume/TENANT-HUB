@@ -14,12 +14,30 @@ export const dynamic = "force-dynamic";
  * property. Everything is derived from service_charges, rent_payments and
  * tenancies — one data path (H7), nothing stored twice.
  */
-export const GET = withRouteHandler({ resource: "rent", action: "read" }, async (_req, _ctx, auth) => {
+export const GET = withRouteHandler({ resource: "rent", action: "read" }, async (req, _ctx, auth) => {
   if (!auth.actor.org_id) return NextResponse.json({ error: "No organisation on this account" }, { status: 400 });
   const org = auth.actor.org_id;
   try {
-    const monthStart = new Date(); monthStart.setDate(1);
+    // 164 — a month picker in the UI. The caller can pass ?month=YYYY-MM-01
+    // (any valid first-of-month). Default is "this calendar month" so
+    // existing links keep working unchanged.
+    const url = new URL(req.url);
+    const monthParam = url.searchParams.get("month");
+    const monthStart = (() => {
+      if (monthParam && /^\d{4}-\d{2}-01$/.test(monthParam)) {
+        const d = new Date(monthParam + "T00:00:00Z");
+        if (!isNaN(d.getTime())) return d;
+      }
+      const d = new Date(); d.setDate(1); return d;
+    })();
     const ms = monthStart.toISOString().slice(0, 10);
+    // Next month's first-of, for the exclusive upper bound. A real end-of-month
+    // avoids "28 vs 31" confusion and the DST pitfall of a 23-hour day.
+    const nextMonth = new Date(monthStart); nextMonth.setMonth(nextMonth.getMonth() + 1);
+    const nms = nextMonth.toISOString().slice(0, 10);
+    // The month-before-selected, for the trend chip.
+    const prevMonthStart = new Date(monthStart); prevMonthStart.setMonth(prevMonthStart.getMonth() - 1);
+    const pms = prevMonthStart.toISOString().slice(0, 10);
 
     // Six months of history, for the trend sparkline.
     const trendStart = new Date(); trendStart.setMonth(trendStart.getMonth() - 5); trendStart.setDate(1);
@@ -46,9 +64,20 @@ export const GET = withRouteHandler({ resource: "rent", action: "read" }, async 
         `SELECT t.id AS tenancy_id, t.tenant_id, tn.full_name, t.rent_amount, t.rent_frequency, p.id AS property_id, p.name AS property, u.reference AS unit, p.landlord_id, l.name AS landlord
          FROM tenancies t JOIN tenants tn ON tn.id = t.tenant_id JOIN units u ON u.id = t.unit_id JOIN properties p ON p.id = u.property_id LEFT JOIN landlords l ON l.id = p.landlord_id
          WHERE t.org_id = $1 AND t.status = 'active' AND tn.is_archived = false${scopeRoll.sql}`, [org, ...scopeRoll.params]),
-      db().query<{ charged: string; paid: string }>(
-        `SELECT (SELECT COALESCE(sum(sc.amount),0) FROM service_charges sc JOIN tenants t ON t.id = sc.tenant_id WHERE t.org_id = $1 AND t.is_archived = false AND sc.due_date >= $2::date${scopeMonthSc3.sql}) AS charged,
-                (SELECT COALESCE(sum(rp.amount),0) FROM rent_payments rp JOIN tenants t ON t.id = rp.tenant_id WHERE t.org_id = $1 AND t.is_archived = false AND rp.payment_date >= $2::date${scopeMonthRp3.sql}) AS paid`, activeLord ? [org, ms, activeLord] : [org, ms]),
+      // 164 — this-month totals constrained to the selected month explicitly.
+      // The ">= ms AND < nms" shape is exclusive of the next-month boundary,
+      // which is correct for every calendar quirk (28-31 days, DST).
+      (() => {
+        const p: unknown[] = [org, ms];
+        if (activeLord) p.push(activeLord);
+        p.push(nms);
+        const nmsIdx = p.length; // 1-based position of nms in the final params array
+        return db().query<{ charged: string; paid: string }>(
+          `SELECT (SELECT COALESCE(sum(sc.amount),0) FROM service_charges sc JOIN tenants t ON t.id = sc.tenant_id WHERE t.org_id = $1 AND t.is_archived = false AND sc.due_date >= $2::date AND sc.due_date < $${nmsIdx}::date${scopeMonthSc3.sql}) AS charged,
+                  (SELECT COALESCE(sum(rp.amount),0) FROM rent_payments rp JOIN tenants t ON t.id = rp.tenant_id WHERE t.org_id = $1 AND t.is_archived = false AND rp.payment_date >= $2::date AND rp.payment_date < $${nmsIdx}::date${scopeMonthRp3.sql}) AS paid`,
+          p,
+        );
+      })(),
       db().query<{ tenant_id: string; full_name: string; room_number: string | null; total_charged: string; total_paid: string; balance: string }>(
         `SELECT b.tenant_id, t.full_name, t.room_number, b.total_charged, b.total_paid, b.balance FROM tenant_arrears_balance b JOIN tenants t ON t.id = b.tenant_id WHERE b.org_id = $1 AND t.is_active = true AND t.is_archived = false${scopeBal2.sql} ORDER BY b.balance ASC`, activeLord ? [org, activeLord] : [org]),
       db().query<{ property_id: string; property: string; landlord_id: string | null; landlord: string | null; tenants: string; charged: string; paid: string }>(
@@ -84,14 +113,18 @@ export const GET = withRouteHandler({ resource: "rent", action: "read" }, async 
                 COALESCE((SELECT SUM(sc.amount) FROM service_charges sc JOIN tenants t ON t.id = sc.tenant_id WHERE t.org_id = $1 AND t.is_archived = false AND date_trunc('month', sc.due_date) = date_trunc('month', months.m)${scopeMonthSc3.sql}), 0) AS charged,
                 COALESCE((SELECT SUM(rp.amount) FROM rent_payments rp JOIN tenants t ON t.id = rp.tenant_id WHERE t.org_id = $1 AND t.is_archived = false AND date_trunc('month', rp.payment_date) = date_trunc('month', months.m)${scopeMonthRp3.sql}), 0) AS paid
          FROM months ORDER BY months.m`, activeLord ? [org, ts, activeLord] : [org, ts]),
-      // Last calendar month's totals so the four KPIs can show a trend chip (↑ 12% / ↓ 8%).
-      db().query<{ charged: string; paid: string }>(
-        `WITH prev AS (
-           SELECT date_trunc('month', CURRENT_DATE - INTERVAL '1 month')::date AS first,
-                  (date_trunc('month', CURRENT_DATE))::date AS next
-         )
-         SELECT (SELECT COALESCE(SUM(sc.amount),0) FROM service_charges sc JOIN tenants t ON t.id = sc.tenant_id, prev WHERE t.org_id = $1 AND t.is_archived = false AND sc.due_date >= prev.first AND sc.due_date < prev.next${scopePrevSc2.sql}) AS charged,
-                (SELECT COALESCE(SUM(rp.amount),0) FROM rent_payments  rp JOIN tenants t ON t.id = rp.tenant_id,  prev WHERE t.org_id = $1 AND t.is_archived = false AND rp.payment_date >= prev.first AND rp.payment_date < prev.next${scopePrevRp2.sql}) AS paid`, activeLord ? [org, activeLord] : [org]),
+      // 164 — the "month before the selected month" totals, for the ↑/↓ chip.
+      (() => {
+        const p: unknown[] = [org];
+        if (activeLord) p.push(activeLord);
+        const pmsIdx = p.length + 1; p.push(pms);
+        const msIdx = p.length + 1;  p.push(ms);
+        return db().query<{ charged: string; paid: string }>(
+          `SELECT (SELECT COALESCE(SUM(sc.amount),0) FROM service_charges sc JOIN tenants t ON t.id = sc.tenant_id WHERE t.org_id = $1 AND t.is_archived = false AND sc.due_date >= $${pmsIdx}::date AND sc.due_date < $${msIdx}::date${scopePrevSc2.sql}) AS charged,
+                  (SELECT COALESCE(SUM(rp.amount),0) FROM rent_payments  rp JOIN tenants t ON t.id = rp.tenant_id  WHERE t.org_id = $1 AND t.is_archived = false AND rp.payment_date >= $${pmsIdx}::date AND rp.payment_date < $${msIdx}::date${scopePrevRp2.sql}) AS paid`,
+          p,
+        );
+      })(),
     ]);
 
     const monthly = (amount: number, freq: string) => freq === "weekly" ? amount * 52 / 12 : freq === "fortnightly" ? amount * 26 / 12 : freq === "four_weekly" || freq === "4-weekly" ? amount * 13 / 12 : freq === "annual" || freq === "yearly" ? amount / 12 : amount;
@@ -122,16 +155,22 @@ export const GET = withRouteHandler({ resource: "rent", action: "read" }, async 
     // active tenancies, collected rent from rent_payments excluding
     // Adjustment (credit) rows (which previously inflated collected totals
     // with no matching charge).
-    const paidRentR = await db().query<{ paid_rent: string }>(
-      `SELECT COALESCE(SUM(rp.amount), 0) AS paid_rent
-         FROM rent_payments rp
-         JOIN tenants t ON t.id = rp.tenant_id
-        WHERE t.org_id = $1
-          AND t.is_archived = false
-          AND rp.payment_date >= $2::date
-          AND COALESCE(rp.payment_type, '') NOT IN ('Adjustment (credit)', 'Adjustment')${scopeMonthRp3.sql}`,
-      activeLord ? [org, ms, activeLord] : [org, ms],
-    );
+    const paidRentR = await (async () => {
+      const p: unknown[] = [org, ms];
+      if (activeLord) p.push(activeLord);
+      const nmsIdx = p.length + 1; p.push(nms);
+      return db().query<{ paid_rent: string }>(
+        `SELECT COALESCE(SUM(rp.amount), 0) AS paid_rent
+           FROM rent_payments rp
+           JOIN tenants t ON t.id = rp.tenant_id
+          WHERE t.org_id = $1
+            AND t.is_archived = false
+            AND rp.payment_date >= $2::date
+            AND rp.payment_date < $${nmsIdx}::date
+            AND COALESCE(rp.payment_type, '') NOT IN ('Adjustment (credit)', 'Adjustment')${scopeMonthRp3.sql}`,
+        p,
+      );
+    })();
     const rentPaidMonth = Number(paidRentR.rows[0]?.paid_rent ?? 0);
     const rentCollectionRatePct = rentRollMonthly > 0 ? Math.round((rentPaidMonth / rentRollMonthly) * 100) : null;
 

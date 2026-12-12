@@ -12,3 +12,4 @@ export * from "./agent-runtime.schema";
 export * from "./property.schema";
 export * from "./arrears.schema";
 export * from "./operations.schema";
+export * from "./financial-period.schema";
