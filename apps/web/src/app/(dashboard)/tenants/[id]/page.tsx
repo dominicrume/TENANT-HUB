@@ -24,6 +24,11 @@ import { AuditStampBar } from "../../../../components/AuditStampBar";
 import { FormSection, TextField, SelectField } from "../../../../components/form/fields";
 import { SessionsTab } from "../../../../components/tenant/SessionsTab";
 import { LedgerTab } from "../../../../components/tenant/LedgerTab";
+// 165 — HB claims card: claimed vs received per month, alongside the rent
+// ledger on "The money" tab. Lets staff answer "did BCC pay what we invoiced?"
+// at the tenant level; the monthly council report rolls it up across every
+// tenant at once.
+import { HBClaimsCard } from "../../../../components/finance/HBClaimsCard";
 import { RelianceIntakeTab } from "../../../../components/tenant/RelianceIntakeTab";
 import { SupportPlanTab } from "../../../../components/tenant/SupportPlanTab";
 import { MaintenanceTab } from "../../../../components/tenant/MaintenanceTab";
@@ -863,6 +868,12 @@ export default function TenantDetailPage() {
               </span>
             )}
           </div>
+
+          {/* 165 — HB status (above) is the FLAG; HB claims (below) is the
+              MONEY: claimed vs received per month, with BCC reference and
+              variance. Rendered on both the ledger and HB tab so staff can
+              reach it from either side of "The money". */}
+          <HBClaimsCard tenantId={id} />
         </div>
       )}
 
@@ -875,7 +886,15 @@ export default function TenantDetailPage() {
         </>
       )}
       {tab === "sessions" && <SessionsTab tenantId={id} tenantName={tenant?.full_name} />}
-      {tab === "ledger" && <LedgerTab tenantId={id} />}
+      {tab === "ledger" && (
+        <>
+          <LedgerTab tenantId={id} />
+          {/* 165 — HB claims live under "The money" tab group, right next to
+              the rent ledger. Same tenantId, no prop drilling: the card
+              fetches its own rows from /api/hb-claims. */}
+          <HBClaimsCard tenantId={id} />
+        </>
+      )}
       {tab === "maintenance" && <MaintenanceTab tenantId={id} roomNumber={tenant?.room_number} />}
       {/* 116 — `?tab=documents` now aliases to the Sign-up pack (documents
           nest under it; the tab is no longer in CORE_TABS). Existing links
