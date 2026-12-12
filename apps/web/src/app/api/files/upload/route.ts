@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, writeWithAudit, insertDocumentBlob, listEntityFiles, MAX_DOCUMENT_BYTES, type FileEntity } from "@tenant-hub/db";
+import { db, writeWithAudit, insertDocumentBlob, listEntityFiles, expireOldDeletedFiles, MAX_DOCUMENT_BYTES, type FileEntity } from "@tenant-hub/db";
 import { toSafeErrorMessage } from "../../../../lib/safe-error";
 import { fileAuth, entityOwned, isUuid, FILE_ENTITIES, withUrls } from "../../../../lib/files-auth";
 import { looksLikeTenantDocument, looksLikePropertyDocument } from "../../../../lib/document-types";
@@ -94,6 +94,13 @@ export async function POST(req: Request) {
 
     const items = await listEntityFiles(db(), { orgId, entity, id });
     const item = items.find((f) => f.id === rowId) ?? null;
+
+    // Lazy retention sweep (077, commit 166): hard-delete rows + blob
+    // bytes that have been in the trash longer than 90 days. Best-effort —
+    // a failure here never blocks the upload that just succeeded. This is
+    // how soft-delete stays bounded without a cron.
+    expireOldDeletedFiles(db(), orgId).catch(() => {});
+
     return NextResponse.json({ item: item ? withUrls(item) : null, items: items.map(withUrls) }, { status: 201 });
   } catch (err) {
     console.error("[files/upload]", err);

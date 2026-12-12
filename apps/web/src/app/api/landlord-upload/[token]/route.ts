@@ -18,11 +18,13 @@ interface Pending { id: string; org_id: string; document_type: string; property:
 
 async function findPending(token: string): Promise<Pending | null> {
   const r = await db().query<Pending>(
+    // A soft-deleted (077) request row must not accept a landlord upload:
+    // the manager has taken it out of the live pile.
     `SELECT pd.id, pd.org_id, pd.document_type, p.name AS property, l.name AS landlord, pd.status
      FROM property_documents pd
      JOIN properties p ON p.id = pd.property_id
      LEFT JOIN landlords l ON l.id = pd.requested_from_landlord_id
-     WHERE pd.upload_token_hash = $1 AND pd.upload_token_expires_at > NOW()`,
+     WHERE pd.upload_token_hash = $1 AND pd.upload_token_expires_at > NOW() AND pd.deleted_at IS NULL`,
     [hashToken(token)]);
   return r.rows[0] ?? null;
 }

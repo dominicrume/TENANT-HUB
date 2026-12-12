@@ -22,9 +22,11 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     // in the active landlord's portfolio.
     const scope = landlordScope(auth, "viaTenant", { col: "td.tenant_id", paramIndex: 3 });
     const docR = await db().query<{ blob_id: string | null }>(
+      // Soft-deleted rows (077) are only reachable through the admin
+      // trash view; the tenant's own page can't stream them.
       `SELECT td.blob_id FROM tenant_documents td
        JOIN tenants t ON t.id = td.tenant_id
-       WHERE td.id = $1 AND t.org_id = $2${scope.sql}`,
+       WHERE td.id = $1 AND t.org_id = $2 AND td.deleted_at IS NULL${scope.sql}`,
       [params.id, auth.actor.org_id, ...scope.params],
     );
     const blobId = docR.rows[0]?.blob_id;

@@ -48,7 +48,13 @@ const map = (r: Raw): FileItem => ({
 
 const BLOB_COLS = "b.file_name, b.mime_type, b.file_size, b.sha256, (b.thumb IS NOT NULL) AS has_thumb";
 
-/** Every file one thing holds: photos first (cover first), then documents, newest first. */
+/**
+ * Every file one thing holds: photos first (cover first), then documents, newest first.
+ *
+ * Soft-delete (077, commit 166): the default pass skips rows whose
+ * deleted_at is set — those live in the admin trash view, not on the
+ * entity's own page. The trash endpoint reads the raw rows itself.
+ */
 export async function listEntityFiles(client: Queryable, i: { orgId: string; entity: FileEntity; id: string }): Promise<FileItem[]> {
   const out: Raw[] = [];
   if (i.entity === "property" || i.entity === "unit") {
@@ -56,7 +62,7 @@ export async function listEntityFiles(client: Queryable, i: { orgId: string; ent
       `SELECT m.id, 'photo' AS kind, 'entity_media' AS tbl, m.entity_type AS entity, m.entity_id, m.blob_id, COALESCE(m.caption, '') AS name,
               ${BLOB_COLS}, m.is_cover, 'received' AS status, m.uploaded_by, m.created_at, NULL::date AS expires_on
        FROM entity_media m JOIN document_blobs b ON b.id = m.blob_id
-       WHERE m.org_id = $1 AND m.entity_type = $2 AND m.entity_id = $3
+       WHERE m.org_id = $1 AND m.entity_type = $2 AND m.entity_id = $3 AND m.deleted_at IS NULL
        ORDER BY m.is_cover DESC, m.sort_order ASC, m.created_at DESC`, [i.orgId, i.entity, i.id]);
     out.push(...r.rows);
   }
@@ -65,7 +71,7 @@ export async function listEntityFiles(client: Queryable, i: { orgId: string; ent
       `SELECT d.id, 'document' AS kind, 'property_documents' AS tbl, 'property' AS entity, d.property_id AS entity_id, d.blob_id, d.document_type AS name,
               ${BLOB_COLS}, FALSE AS is_cover, d.status, d.uploaded_by, d.created_at, NULL::date AS expires_on
        FROM property_documents d LEFT JOIN document_blobs b ON b.id = d.blob_id
-       WHERE d.org_id = $1 AND d.property_id = $2 ORDER BY d.created_at DESC`, [i.orgId, i.id]);
+       WHERE d.org_id = $1 AND d.property_id = $2 AND d.deleted_at IS NULL ORDER BY d.created_at DESC`, [i.orgId, i.id]);
     out.push(...r.rows);
   }
   if (i.entity === "tenant") {
@@ -73,7 +79,7 @@ export async function listEntityFiles(client: Queryable, i: { orgId: string; ent
       `SELECT d.id, 'document' AS kind, 'tenant_documents' AS tbl, 'tenant' AS entity, d.tenant_id AS entity_id, d.blob_id, d.name,
               ${BLOB_COLS}, FALSE AS is_cover, 'received' AS status, d.uploaded_by, d.created_at, NULL::date AS expires_on, d.section
        FROM tenant_documents d JOIN tenants t ON t.id = d.tenant_id LEFT JOIN document_blobs b ON b.id = d.blob_id
-       WHERE t.org_id = $1 AND d.tenant_id = $2 ORDER BY d.created_at DESC`, [i.orgId, i.id]);
+       WHERE t.org_id = $1 AND d.tenant_id = $2 AND d.deleted_at IS NULL ORDER BY d.created_at DESC`, [i.orgId, i.id]);
     out.push(...r.rows);
   }
   if (i.entity === "landlord") {
@@ -81,7 +87,7 @@ export async function listEntityFiles(client: Queryable, i: { orgId: string; ent
       `SELECT d.id, 'document' AS kind, 'landlord_documents' AS tbl, 'landlord' AS entity, d.landlord_id AS entity_id, d.blob_id, d.document_type AS name,
               ${BLOB_COLS}, FALSE AS is_cover, 'received' AS status, d.uploaded_by, d.created_at, d.expires_on
        FROM landlord_documents d LEFT JOIN document_blobs b ON b.id = d.blob_id
-       WHERE d.org_id = $1 AND d.landlord_id = $2 ORDER BY d.created_at DESC`, [i.orgId, i.id]);
+       WHERE d.org_id = $1 AND d.landlord_id = $2 AND d.deleted_at IS NULL ORDER BY d.created_at DESC`, [i.orgId, i.id]);
     out.push(...r.rows);
   }
   return out.map(map);
@@ -91,6 +97,135 @@ export async function listEntityFiles(client: Queryable, i: { orgId: string; ent
 export async function blobBelongsToOrg(client: Queryable, i: { blobId: string; orgId: string }): Promise<boolean> {
   const r = await client.query("SELECT 1 FROM document_blobs WHERE id = $1 AND org_id = $2", [i.blobId, i.orgId]);
   return (r.rowCount ?? 0) > 0;
+}
+
+/* ── Soft-delete / trash (migration 077, commit 166) ─────────────────── */
+
+/** A deleted file row surfaced in the admin trash view. */
+export interface TrashItem {
+  id: string;
+  table: "entity_media" | "tenant_documents" | "property_documents" | "landlord_documents";
+  kind: FileKind;
+  name: string;
+  blobId: string | null;
+  deletedAt: string;
+  deletedByName: string | null;
+  replacedByFileId: string | null;
+  entityKind: "tenant" | "property" | "landlord" | "unit";
+  entityId: string;
+  entityName: string;
+}
+
+/**
+ * Every file soft-deleted inside the last 90 days (migration 077), across
+ * all four metadata tables. Admin trash view only — fileAuth already keeps
+ * non-admins out of the route that calls this.
+ */
+export async function listTrashedFiles(client: Queryable, orgId: string): Promise<TrashItem[]> {
+  const r = await client.query<{
+    id: string; tbl: TrashItem["table"]; kind: FileKind; name: string; blob_id: string | null;
+    deleted_at: string; deleted_by_name: string | null; replaced_by_file_id: string | null;
+    entity_kind: TrashItem["entityKind"]; entity_id: string; entity_name: string;
+  }>(
+    `SELECT * FROM (
+       SELECT d.id, 'tenant_documents'::text AS tbl, 'document'::text AS kind, d.name, d.blob_id,
+              d.deleted_at, p.full_name AS deleted_by_name, d.replaced_by_file_id,
+              'tenant'::text AS entity_kind, d.tenant_id::text AS entity_id, t.full_name AS entity_name
+       FROM tenant_documents d
+       JOIN tenants t ON t.id = d.tenant_id
+       LEFT JOIN profiles p ON p.id = d.deleted_by
+       WHERE t.org_id = $1 AND d.deleted_at IS NOT NULL AND d.deleted_at > NOW() - INTERVAL '90 days'
+       UNION ALL
+       SELECT d.id, 'property_documents', 'document', d.document_type, d.blob_id,
+              d.deleted_at, p.full_name, d.replaced_by_file_id,
+              'property', d.property_id::text, pr.name
+       FROM property_documents d
+       JOIN properties pr ON pr.id = d.property_id
+       LEFT JOIN profiles p ON p.id = d.deleted_by
+       WHERE d.org_id = $1 AND d.deleted_at IS NOT NULL AND d.deleted_at > NOW() - INTERVAL '90 days'
+       UNION ALL
+       SELECT d.id, 'landlord_documents', 'document', d.document_type, d.blob_id,
+              d.deleted_at, p.full_name, d.replaced_by_file_id,
+              'landlord', d.landlord_id::text, l.name
+       FROM landlord_documents d
+       JOIN landlords l ON l.id = d.landlord_id
+       LEFT JOIN profiles p ON p.id = d.deleted_by
+       WHERE d.org_id = $1 AND d.deleted_at IS NOT NULL AND d.deleted_at > NOW() - INTERVAL '90 days'
+       UNION ALL
+       SELECT m.id, 'entity_media', 'photo', COALESCE(NULLIF(m.caption, ''), 'Photo'), m.blob_id,
+              m.deleted_at, p.full_name, m.replaced_by_file_id,
+              m.entity_type, m.entity_id::text,
+              CASE WHEN m.entity_type = 'property' THEN (SELECT name FROM properties WHERE id = m.entity_id)
+                   WHEN m.entity_type = 'unit'     THEN (SELECT pp.name || ' · ' || u.reference FROM units u JOIN properties pp ON pp.id = u.property_id WHERE u.id = m.entity_id)
+                   ELSE '' END
+       FROM entity_media m
+       LEFT JOIN profiles p ON p.id = m.deleted_by
+       WHERE m.org_id = $1 AND m.deleted_at IS NOT NULL AND m.deleted_at > NOW() - INTERVAL '90 days'
+     ) x ORDER BY deleted_at DESC LIMIT 500`, [orgId]);
+  return r.rows.map((x) => ({
+    id: x.id, table: x.tbl, kind: x.kind, name: x.name, blobId: x.blob_id,
+    deletedAt: x.deleted_at, deletedByName: x.deleted_by_name, replacedByFileId: x.replaced_by_file_id,
+    entityKind: x.entity_kind, entityId: x.entity_id, entityName: x.entity_name ?? "",
+  }));
+}
+
+export interface TrashedRow {
+  id: string;
+  orgId: string;
+  blobId: string | null;
+  replacedByFileId: string | null;
+  deletedAt: string;
+}
+
+/** The raw trash row for one id, to drive the restore / hard-delete path. */
+export async function findTrashedRow(
+  client: Queryable,
+  table: TrashItem["table"],
+  id: string,
+  orgId: string,
+): Promise<TrashedRow | null> {
+  const sql = table === "tenant_documents"
+    ? `SELECT d.id, t.org_id, d.blob_id, d.replaced_by_file_id, d.deleted_at
+       FROM tenant_documents d JOIN tenants t ON t.id = d.tenant_id
+       WHERE d.id = $1 AND t.org_id = $2 AND d.deleted_at IS NOT NULL`
+    : `SELECT d.id, d.org_id, d.blob_id, d.replaced_by_file_id, d.deleted_at
+       FROM ${table} d WHERE d.id = $1 AND d.org_id = $2 AND d.deleted_at IS NOT NULL`;
+  const r = await client.query<{ id: string; org_id: string; blob_id: string | null; replaced_by_file_id: string | null; deleted_at: string }>(sql, [id, orgId]);
+  const row = r.rows[0];
+  return row ? { id: row.id, orgId: row.org_id, blobId: row.blob_id, replacedByFileId: row.replaced_by_file_id, deletedAt: row.deleted_at } : null;
+}
+
+/**
+ * Lazy retention sweep (migration 077, commit 166): hard-delete rows and
+ * their blob bytes once they've been in the trash for more than 90 days.
+ * Called from the upload handler, so no cron is needed; best-effort — a
+ * failure here never blocks the caller's own write.
+ *
+ * The hash chain's "file_removed" audit entry was written at soft-delete
+ * time, so the record of WHO took the file out and WHEN survives the
+ * hard-delete here. Beyond 90 days we can truthfully say "the bytes are
+ * gone" without losing the attribution trail.
+ */
+export async function expireOldDeletedFiles(client: Queryable, orgId: string): Promise<number> {
+  let total = 0;
+  for (const table of ["tenant_documents", "property_documents", "landlord_documents", "entity_media"] as const) {
+    // Collect the blob_ids first so we can drop them after the row is gone.
+    const scopeCol = table === "tenant_documents"
+      ? "d.tenant_id IN (SELECT id FROM tenants WHERE org_id = $1)"
+      : "d.org_id = $1";
+    const expired = await client.query<{ id: string; blob_id: string | null }>(
+      `SELECT d.id, d.blob_id FROM ${table} d
+       WHERE ${scopeCol} AND d.deleted_at IS NOT NULL AND d.deleted_at < NOW() - INTERVAL '90 days'
+       LIMIT 200`, [orgId]);
+    for (const row of expired.rows) {
+      try {
+        await client.query(`DELETE FROM ${table} WHERE id = $1`, [row.id]);
+        if (row.blob_id) await client.query("DELETE FROM document_blobs WHERE id = $1 AND org_id = $2", [row.blob_id, orgId]);
+        total += 1;
+      } catch { /* best-effort — the row will be picked up on the next sweep */ }
+    }
+  }
+  return total;
 }
 
 /* ── Landlord documents ─────────────────────────────────────────────────── */
@@ -155,23 +290,24 @@ export interface FilesOverview {
 
 export async function filesOverview(client: Queryable, i: { orgId: string; tenantRequired: readonly string[]; propertyRequired: readonly string[]; landlordRequired: readonly string[] }): Promise<FilesOverview> {
   const org = i.orgId;
+  // Soft-deleted rows (077, commit 166) stay in the trash view only, never in these totals.
   const totals = await client.query<{ photos: string; documents: string; bytes: string }>(
     `SELECT
-       (SELECT count(*) FROM entity_media WHERE org_id = $1) AS photos,
-       (SELECT count(*) FROM tenant_documents d JOIN tenants t ON t.id = d.tenant_id WHERE t.org_id = $1 AND d.blob_id IS NOT NULL)
-       + (SELECT count(*) FROM property_documents WHERE org_id = $1 AND blob_id IS NOT NULL)
-       + (SELECT count(*) FROM landlord_documents WHERE org_id = $1 AND blob_id IS NOT NULL) AS documents,
+       (SELECT count(*) FROM entity_media WHERE org_id = $1 AND deleted_at IS NULL) AS photos,
+       (SELECT count(*) FROM tenant_documents d JOIN tenants t ON t.id = d.tenant_id WHERE t.org_id = $1 AND d.blob_id IS NOT NULL AND d.deleted_at IS NULL)
+       + (SELECT count(*) FROM property_documents WHERE org_id = $1 AND blob_id IS NOT NULL AND deleted_at IS NULL)
+       + (SELECT count(*) FROM landlord_documents WHERE org_id = $1 AND blob_id IS NOT NULL AND deleted_at IS NULL) AS documents,
        (SELECT COALESCE(sum(file_size), 0) FROM document_blobs WHERE org_id = $1) AS bytes`, [org]);
   const t = totals.rows[0]!;
 
   const byLandlord = await client.query<{ landlord_id: string | null; landlord: string; properties: string; photos: string; documents: string; bytes: string }>(
     `SELECT p.landlord_id, COALESCE(l.name, 'Landlord not set') AS landlord, count(DISTINCT p.id) AS properties,
-            (SELECT count(*) FROM entity_media m WHERE m.org_id = $1 AND ((m.entity_type = 'property' AND m.entity_id IN (SELECT id FROM properties WHERE org_id = $1 AND landlord_id IS NOT DISTINCT FROM p.landlord_id))
+            (SELECT count(*) FROM entity_media m WHERE m.org_id = $1 AND m.deleted_at IS NULL AND ((m.entity_type = 'property' AND m.entity_id IN (SELECT id FROM properties WHERE org_id = $1 AND landlord_id IS NOT DISTINCT FROM p.landlord_id))
                                                                         OR (m.entity_type = 'unit' AND m.entity_id IN (SELECT u.id FROM units u JOIN properties pp ON pp.id = u.property_id WHERE pp.org_id = $1 AND pp.landlord_id IS NOT DISTINCT FROM p.landlord_id)))) AS photos,
-            (SELECT count(*) FROM property_documents d WHERE d.org_id = $1 AND d.blob_id IS NOT NULL AND d.property_id IN (SELECT id FROM properties WHERE org_id = $1 AND landlord_id IS NOT DISTINCT FROM p.landlord_id)) AS documents,
+            (SELECT count(*) FROM property_documents d WHERE d.org_id = $1 AND d.blob_id IS NOT NULL AND d.deleted_at IS NULL AND d.property_id IN (SELECT id FROM properties WHERE org_id = $1 AND landlord_id IS NOT DISTINCT FROM p.landlord_id)) AS documents,
             (SELECT COALESCE(sum(b.file_size), 0) FROM document_blobs b WHERE b.id IN (
-               SELECT m.blob_id FROM entity_media m WHERE m.org_id = $1 AND m.entity_type = 'property' AND m.entity_id IN (SELECT id FROM properties WHERE org_id = $1 AND landlord_id IS NOT DISTINCT FROM p.landlord_id)
-               UNION SELECT d.blob_id FROM property_documents d WHERE d.org_id = $1 AND d.blob_id IS NOT NULL AND d.property_id IN (SELECT id FROM properties WHERE org_id = $1 AND landlord_id IS NOT DISTINCT FROM p.landlord_id))) AS bytes
+               SELECT m.blob_id FROM entity_media m WHERE m.org_id = $1 AND m.deleted_at IS NULL AND m.entity_type = 'property' AND m.entity_id IN (SELECT id FROM properties WHERE org_id = $1 AND landlord_id IS NOT DISTINCT FROM p.landlord_id)
+               UNION SELECT d.blob_id FROM property_documents d WHERE d.org_id = $1 AND d.blob_id IS NOT NULL AND d.deleted_at IS NULL AND d.property_id IN (SELECT id FROM properties WHERE org_id = $1 AND landlord_id IS NOT DISTINCT FROM p.landlord_id))) AS bytes
      FROM properties p LEFT JOIN landlords l ON l.id = p.landlord_id
      WHERE p.org_id = $1 GROUP BY p.landlord_id, l.name ORDER BY l.name NULLS LAST`, [org]);
 
@@ -181,27 +317,27 @@ export async function filesOverview(client: Queryable, i: { orgId: string; tenan
               CASE WHEN m.entity_type = 'property' THEN (SELECT name FROM properties WHERE id = m.entity_id) ELSE (SELECT pp.name || ' · ' || u.reference FROM units u JOIN properties pp ON pp.id = u.property_id WHERE u.id = m.entity_id) END AS where_,
               CASE WHEN m.entity_type = 'property' THEN '/properties/' || m.entity_id ELSE '/properties/' || (SELECT property_id FROM units WHERE id = m.entity_id) END AS href,
               m.uploaded_by, m.created_at, m.blob_id, (b.thumb IS NOT NULL) AS has_thumb, b.mime_type
-       FROM entity_media m JOIN document_blobs b ON b.id = m.blob_id WHERE m.org_id = $1
+       FROM entity_media m JOIN document_blobs b ON b.id = m.blob_id WHERE m.org_id = $1 AND m.deleted_at IS NULL
        UNION ALL
        SELECT 'document', d.name, t.full_name, '/tenants/' || t.id, d.uploaded_by, d.created_at, d.blob_id, (b.thumb IS NOT NULL), b.mime_type
-       FROM tenant_documents d JOIN tenants t ON t.id = d.tenant_id LEFT JOIN document_blobs b ON b.id = d.blob_id WHERE t.org_id = $1 AND d.blob_id IS NOT NULL
+       FROM tenant_documents d JOIN tenants t ON t.id = d.tenant_id LEFT JOIN document_blobs b ON b.id = d.blob_id WHERE t.org_id = $1 AND d.blob_id IS NOT NULL AND d.deleted_at IS NULL
        UNION ALL
        SELECT 'document', d.document_type, p.name, '/properties/' || p.id, d.uploaded_by, d.created_at, d.blob_id, (b.thumb IS NOT NULL), b.mime_type
-       FROM property_documents d JOIN properties p ON p.id = d.property_id LEFT JOIN document_blobs b ON b.id = d.blob_id WHERE d.org_id = $1 AND d.blob_id IS NOT NULL
+       FROM property_documents d JOIN properties p ON p.id = d.property_id LEFT JOIN document_blobs b ON b.id = d.blob_id WHERE d.org_id = $1 AND d.blob_id IS NOT NULL AND d.deleted_at IS NULL
        UNION ALL
        SELECT 'document', d.document_type, l.name, '/landlords/' || l.id, d.uploaded_by, d.created_at, d.blob_id, (b.thumb IS NOT NULL), b.mime_type
-       FROM landlord_documents d JOIN landlords l ON l.id = d.landlord_id LEFT JOIN document_blobs b ON b.id = d.blob_id WHERE d.org_id = $1 AND d.blob_id IS NOT NULL
+       FROM landlord_documents d JOIN landlords l ON l.id = d.landlord_id LEFT JOIN document_blobs b ON b.id = d.blob_id WHERE d.org_id = $1 AND d.blob_id IS NOT NULL AND d.deleted_at IS NULL
      ) x ORDER BY created_at DESC LIMIT 20`, [org]);
 
   // Missing required documents, by name match on what's been filed (case-insensitive, the way the dropdown names them).
   const tenants = await client.query<{ id: string; full_name: string; room_number: string | null; have: string[] | null }>(
-    `SELECT t.id, t.full_name, t.room_number, (SELECT array_agg(lower(d.name)) FROM tenant_documents d WHERE d.tenant_id = t.id AND d.blob_id IS NOT NULL) AS have
+    `SELECT t.id, t.full_name, t.room_number, (SELECT array_agg(lower(d.name)) FROM tenant_documents d WHERE d.tenant_id = t.id AND d.blob_id IS NOT NULL AND d.deleted_at IS NULL) AS have
      FROM tenants t WHERE t.org_id = $1 AND t.is_active = true AND t.is_archived = false ORDER BY t.full_name`, [org]);
   const properties = await client.query<{ id: string; name: string; have: string[] | null }>(
-    `SELECT p.id, p.name, (SELECT array_agg(lower(d.document_type)) FROM property_documents d WHERE d.property_id = p.id AND d.blob_id IS NOT NULL) AS have
+    `SELECT p.id, p.name, (SELECT array_agg(lower(d.document_type)) FROM property_documents d WHERE d.property_id = p.id AND d.blob_id IS NOT NULL AND d.deleted_at IS NULL) AS have
      FROM properties p WHERE p.org_id = $1 ORDER BY p.name`, [org]);
   const landlords = await client.query<{ id: string; name: string; have: string[] | null }>(
-    `SELECT l.id, l.name, (SELECT array_agg(lower(d.document_type)) FROM landlord_documents d WHERE d.landlord_id = l.id AND d.blob_id IS NOT NULL) AS have
+    `SELECT l.id, l.name, (SELECT array_agg(lower(d.document_type)) FROM landlord_documents d WHERE d.landlord_id = l.id AND d.blob_id IS NOT NULL AND d.deleted_at IS NULL) AS have
      FROM landlords l WHERE l.org_id = $1 ORDER BY l.name`, [org]);
   const missingOf = (have: string[] | null, required: readonly string[]) => {
     const h = (have ?? []).map((x) => x.toLowerCase());

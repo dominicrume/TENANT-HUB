@@ -76,6 +76,9 @@ export async function entityOwned(entity: FileEntity, id: string, orgIdOrAuth: s
 export async function blobInLandlordScope(blobId: string, auth: ApiAuth): Promise<boolean> {
   const activeLord = activeLandlordId(auth);
   if (!activeLord) return true;
+  // Soft-deleted rows (077) don't satisfy this check: the audit trail note
+  // survives on their blob, but a non-admin route must not surface deleted
+  // metadata as if the file were still live.
   const r = await db().query<{ n: string }>(
     `SELECT 1 AS n WHERE EXISTS (
        -- Via entity_media (property/unit photos)
@@ -83,23 +86,23 @@ export async function blobInLandlordScope(blobId: string, auth: ApiAuth): Promis
        LEFT JOIN properties p1 ON m.entity_type = 'property' AND p1.id = m.entity_id
        LEFT JOIN units u ON m.entity_type = 'unit' AND u.id = m.entity_id
        LEFT JOIN properties p2 ON p2.id = u.property_id
-       WHERE m.blob_id = $1 AND COALESCE(p1.landlord_id, p2.landlord_id) = $2
+       WHERE m.blob_id = $1 AND m.deleted_at IS NULL AND COALESCE(p1.landlord_id, p2.landlord_id) = $2
      ) OR EXISTS (
        -- Via tenant_documents → tenancies → properties
        SELECT 1 FROM tenant_documents d
        JOIN tenancies ten ON ten.tenant_id = d.tenant_id
        JOIN units u ON u.id = ten.unit_id
        JOIN properties pr ON pr.id = u.property_id
-       WHERE d.blob_id = $1 AND pr.landlord_id = $2
+       WHERE d.blob_id = $1 AND d.deleted_at IS NULL AND pr.landlord_id = $2
      ) OR EXISTS (
        -- Via property_documents → properties
        SELECT 1 FROM property_documents d
        JOIN properties pr ON pr.id = d.property_id
-       WHERE d.blob_id = $1 AND pr.landlord_id = $2
+       WHERE d.blob_id = $1 AND d.deleted_at IS NULL AND pr.landlord_id = $2
      ) OR EXISTS (
        -- Via landlord_documents → directly on the landlord
        SELECT 1 FROM landlord_documents d
-       WHERE d.blob_id = $1 AND d.landlord_id = $2
+       WHERE d.blob_id = $1 AND d.deleted_at IS NULL AND d.landlord_id = $2
      )`,
     [blobId, activeLord]);
   return (r.rowCount ?? 0) > 0;
