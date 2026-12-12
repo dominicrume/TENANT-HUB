@@ -20,4 +20,6 @@ export * from "./references";
 export * from "./access-requests";
 export * from "./credentials";
 export * from "./files";
+export * from "./doc-chain";
+export * from "./sync-failure";
 export { createPgTelemetrySink, workerHeartbeatAge } from "./telemetry-sink";

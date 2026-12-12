@@ -14,3 +14,4 @@ export * from "./arrears.schema";
 export * from "./operations.schema";
 export * from "./financial-period.schema";
 export * from "./hb-claim.schema";
+export * from "./doc-hash-chain.schema";

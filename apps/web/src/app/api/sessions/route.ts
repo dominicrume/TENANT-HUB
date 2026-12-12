@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, writeWithAudit } from "@tenant-hub/db";
+import { db, writeWithAudit, writeAudit } from "@tenant-hub/db";
 import { SessionCreateSchema } from "@tenant-hub/validation";
 import { can } from "@tenant-hub/auth";
 import { getApiAuth } from "../../../lib/api-auth";
@@ -184,8 +184,21 @@ export async function POST(req: Request) {
             );
           }
         }
-      } catch {
-        // Best-effort: the session is already committed. Swallow and move on.
+      } catch (err) {
+        // 167 / F2 — the session is already committed, but the diary mirror
+        // write failed. Record it in the audit log so a silent sync stall
+        // doesn't vanish; writeAudit is best-effort and won't rethrow.
+        await writeAudit({
+          tenantId: parsed.data.tenant_id,
+          kind: "sessions_diary_sync",
+          summary: "session→diary sync failed",
+          payload: { direction: "session_to_diary", sessionId, err: String(err) },
+          userId: auth.actor.user_id,
+          userName: auth.actor.user_name,
+          userRole: auth.actor.user_role,
+          recordId: sessionId,
+          tableName: "sessions",
+        });
       }
     }
 

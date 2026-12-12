@@ -6,6 +6,7 @@ import { uploadFile, type FileItemView, type FilesResponse } from "../files/uplo
 import { FileViewer } from "../files/FileViewer";
 import { CameraCapture } from "../CameraCapture";
 import { formatShortDate } from "../../lib/format";
+import { DocChainPanel } from "./DocChainPanel";
 
 /**
  * Sign-up pack — station 3 — laid out exactly as Reliance / Ash Shahada /
@@ -74,6 +75,11 @@ export function SignupPackTab({ tenantId, onOpenTab }: { tenantId: string; onOpe
           its own Print the full dossier button right above this body. */}
       <p className="muted" style={{ margin: "0 0 14px", fontSize: 13 }}>Seven sections, the way the folders are kept. A row ticks green the moment its digital form is saved OR a scanned copy is uploaded — Personal Details, Missing Person, the four consents and the Referral all count themselves off the pack without a paper step. Where only paper exists (the PDF licences, HB claim pack), upload or photograph the signed copy.</p>
       {error && <p style={{ color: "var(--brick)", fontSize: 13 }}>{error}</p>}
+
+      {/* 167 — H4 integrity panel: verifies that every signed post-intake
+          document still matches its recorded hash, with per-link detail on
+          demand. Self-hides when the chain is empty. */}
+      <DocChainPanel tenantId={tenantId} />
 
       {SIGNUP_SECTIONS.map((sec) => {
         const extra = docs.filter((d) => d.section === sec.n && !sec.slots.some((sl) => slotMatches(sl, d.name)));

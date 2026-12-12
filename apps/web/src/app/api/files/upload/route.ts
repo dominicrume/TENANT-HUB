@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
-import { db, writeWithAudit, insertDocumentBlob, listEntityFiles, MAX_DOCUMENT_BYTES, type FileEntity } from "@tenant-hub/db";
+import { db, writeWithAudit, insertDocumentBlob, listEntityFiles, MAX_DOCUMENT_BYTES, appendDocumentHash, type FileEntity } from "@tenant-hub/db";
+import { sha256Hex } from "@tenant-hub/audit";
 import { toSafeErrorMessage } from "../../../../lib/safe-error";
 import { fileAuth, entityOwned, isUuid, FILE_ENTITIES, withUrls } from "../../../../lib/files-auth";
 import { looksLikeTenantDocument, looksLikePropertyDocument } from "../../../../lib/document-types";
+import { classifySignedDocKind } from "../../../../lib/signed-doc-classifier";
 import { emit } from "../../../../lib/webhooks";
 
 export const dynamic = "force-dynamic";
@@ -47,9 +49,10 @@ export async function POST(req: Request) {
     if (!(await entityOwned(entity, id, auth))) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     const thumbBuf = thumb instanceof File && thumb.size > 0 && thumb.size <= MAX_THUMB && thumb.type.startsWith("image/") ? Buffer.from(await thumb.arrayBuffer()) : null;
+    const bytes = Buffer.from(await file.arrayBuffer());
     const blobId = await insertDocumentBlob(db(), {
       orgId, fileName: file.name || type || "file", mimeType: file.type || "application/octet-stream",
-      data: Buffer.from(await file.arrayBuffer()), thumb: thumbBuf, width, height,
+      data: bytes, thumb: thumbBuf, width, height,
     });
 
     const now = new Date().toISOString();
@@ -74,6 +77,23 @@ export async function POST(req: Request) {
       });
       rowId = String((data as Record<string, unknown>)["id"]);
       emit(orgId, "document.filed", data as Record<string, unknown>);
+      // H4 (migration 078): a signed legal/consent doc extends the per-tenant
+      // hash chain, so swapping its bytes on disk is detectable. Non-signed
+      // uploads (ID scans, proof of income, photos) return null here and
+      // stay off the chain. Append is best-effort — a chain hiccup must not
+      // block the upload the user already sees as saved.
+      const signedKind = classifySignedDocKind(type);
+      if (signedKind) {
+        try {
+          const content_sha256 = await sha256Hex(bytes);
+          await appendDocumentHash({
+            tenant_id: id, file_id: rowId, file_kind: signedKind, content_sha256,
+            createdBy: auth.actor.user_id || null,
+          });
+        } catch (err) {
+          console.error("[files/upload] doc-chain append failed", { tenantId: id, fileId: rowId, err });
+        }
+      }
     } else if (entity === "property") {
       const { data } = await writeWithAudit({
         table: "property_documents",
