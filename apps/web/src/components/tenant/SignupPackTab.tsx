@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { SIGNUP_SECTIONS, slotMatches, slotCompleteDigitally, type SignupSlot, type SignupDigitalCtx } from "../../lib/signup";
 import { uploadFile, type FileItemView, type FilesResponse } from "../files/upload";
 import { FileViewer } from "../files/FileViewer";
@@ -68,15 +67,11 @@ export function SignupPackTab({ tenantId, onOpenTab }: { tenantId: string; onOpe
     finally { setBusy(null); setPending(null); }
   }
 
-  const totalSlots = SIGNUP_SECTIONS.reduce((s, x) => s + x.slots.length, 0);
-  const filedCount = SIGNUP_SECTIONS.reduce((s, x) => s + x.slots.filter(isOnFile).length, 0);
-
   return (
     <div style={{ marginTop: 20 }}>
-      <div className="ch" style={{ padding: 0, border: "none", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
-        <h3 style={{ margin: 0, fontSize: 16 }}>Sign-up pack <span className="muted" style={{ fontWeight: 500 }}>· {filedCount} of {totalSlots} on file</span></h3>
-        <Link href={`/tenants/${tenantId}/print`} target="_blank" className="btn ghost sm">Print the dossier</Link>
-      </div>
+      {/* 163 — duplicate "Sign-up pack" h3 + Print link removed: the
+          PackProgressStrip in page.tsx already shows the on-file count and
+          its own Print the full dossier button right above this body. */}
       <p className="muted" style={{ margin: "0 0 14px", fontSize: 13 }}>Seven sections, the way the folders are kept. A row ticks green the moment its digital form is saved OR a scanned copy is uploaded — Personal Details, Missing Person, the four consents and the Referral all count themselves off the pack without a paper step. Where only paper exists (the PDF licences, HB claim pack), upload or photograph the signed copy.</p>
       {error && <p style={{ color: "var(--brick)", fontSize: 13 }}>{error}</p>}
 

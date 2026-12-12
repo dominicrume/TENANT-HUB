@@ -37,11 +37,10 @@ import { SignupPackTab } from "../../../../components/tenant/SignupPackTab";
 import { MessagesTab } from "../../../../components/tenant/MessagesTab";
 import { AskTab } from "../../../../components/tenant/AskTab";
 import { DynamicFormTab, type FormTemplate } from "../../../../components/tenant/DynamicFormTab";
-// 162 — FormsPanel (the 280px right rail) removed. It showed the same 7 sign-up
-// pack sections as the Review & print pack tab in the Intake row (shipped
-// 157b) — identical data, two places. Rume, 2026-12-11: "it can just be a
-// bar that doesn't consume the whole UI/UX screen." Eviction Notice moved
-// to the header actions (only unique thing the rail carried).
+// 162 — the 280px right rail was removed because it duplicated the Review
+// & print pack tab (shipped 157b). 163 — the orphan component file was
+// deleted too. Eviction Notice moved to the header actions (only unique
+// thing the rail carried).
 import { EvictionNoticeModal } from "../../../../components/EvictionNoticeModal";
 import { BeforeYourNextContact } from "../../../../components/tenant/BeforeYourNextContact";
 import { AvatarPhoto } from "../../../../components/AvatarPhoto";
@@ -299,8 +298,8 @@ export default function TenantDetailPage() {
   }
 
   return (
-    // 162 — outer flex used to hold [main + FormsPanel right rail]; now one
-    // child, so the tenant page gets the full viewport. maxWidth stays as a
+    // 162 — outer flex used to hold [main + right rail]; now one child, so
+    // the tenant page gets the full viewport. maxWidth stays as a
     // readability cap on huge monitors.
     <div style={{ display: "flex", minHeight: "100%" }}>
       <div className="print-area" style={{ flex: 1, minWidth: 0, padding: "1.75rem", fontFamily: "'Sora', sans-serif", maxWidth: "1200px" }}>
@@ -905,9 +904,9 @@ export default function TenantDetailPage() {
       )}
       </div>
 
-      {/* 162 — FormsPanel (280px right rail) removed; see comment at import.
-          Eviction Notice modal lives here as a sibling so the header-actions
-          button can open it. */}
+      {/* 162 — right rail removed; see comment at import. Eviction Notice
+          modal lives here as a sibling so the header-actions button can
+          open it. */}
       {tenant && <EvictionNoticeModal tenant={tenant} open={evictionOpen} onClose={() => setEvictionOpen(false)} />}
     </div>
   );
