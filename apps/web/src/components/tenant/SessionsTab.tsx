@@ -5,6 +5,7 @@
  */
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session, SessionType } from "@tenant-hub/validation";
 import { SUPPORT_PLAN_PRESETS, type SupportPlan } from "@tenant-hub/validation";
@@ -278,71 +279,78 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
         )}
       </div>
 
-      {/* NEW SESSION */}
-      <div style={card}>
-        <h3 style={{ color: "var(--navy)", fontSize: "14px", fontWeight: 700, marginBottom: "10px" }}>
-          New session
-        </h3>
-        {/* 114 — Kind picker: Support session (~1hr, per-area) vs Wellbeing check (~15min, light). */}
-        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-          <button type="button" onClick={() => setKind("support_session")}
-            style={{ padding: "8px 14px", borderRadius: 8, border: "1.5px solid #EDE8E1", background: kind === "support_session" ? "var(--navy)" : "#fff", color: kind === "support_session" ? "#fff" : "var(--navy)", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
-            Support session <span style={{ opacity: 0.7, fontWeight: 400 }}>· ~1 hr</span>
+      {/* NEW SESSION — phone-first. Voice is primary on phone (support
+          workers log sessions on their phone from a tenant's lounge); the
+          keyboard textarea is the fallback. Desktop keeps the inline
+          Save + Voice row. */}
+      <div className="sess-form">
+        <h3 className="sf-h">New session</h3>
+
+        {/* Kind picker: two segmented tiles, title + typical duration */}
+        <div className="sess-kind" role="group" aria-label="Session type">
+          <button type="button" onClick={() => setKind("support_session")} className={kind === "support_session" ? "on" : ""} aria-pressed={kind === "support_session"}>
+            <b>Support session</b>
+            <span>~1 hr · per area</span>
           </button>
-          <button type="button" onClick={() => setKind("wellbeing_check")}
-            style={{ padding: "8px 14px", borderRadius: 8, border: "1.5px solid #EDE8E1", background: kind === "wellbeing_check" ? "var(--navy)" : "#fff", color: kind === "wellbeing_check" ? "#fff" : "var(--navy)", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
-            Wellbeing check <span style={{ opacity: 0.7, fontWeight: 400 }}>· ~15 min</span>
+          <button type="button" onClick={() => setKind("wellbeing_check")} className={kind === "wellbeing_check" ? "on" : ""} aria-pressed={kind === "wellbeing_check"}>
+            <b>Wellbeing check</b>
+            <span>~15 min · light</span>
           </button>
         </div>
+
         {/* 114 — Golden Thread: show the previous support session's objectives before the worker starts the new one. */}
         {kind === "support_session" && lastCovered && lastCovered.ids.length > 0 && (
-          <div style={{ padding: "10px 12px", borderRadius: 10, background: "rgba(232,168,76,.1)", border: "1px solid rgba(232,168,76,.4)", marginBottom: 10, fontSize: 13, color: "#8A5A00" }}>
+          <div style={{ padding: "10px 12px", borderRadius: 10, background: "rgba(232,168,76,.1)", border: "1px solid rgba(232,168,76,.4)", marginBottom: 12, fontSize: 13, color: "#8A5A00" }}>
             <strong>Last session ({formatShortDate(lastCovered.when)}) covered:</strong>{" "}
             {lastCovered.ids.map((id) => OBJECTIVE_BY_ID[id]?.title ?? id).join(", ")}.
             <br />Follow up on these before moving to new areas.
           </div>
         )}
-        <div style={{ display: "flex", gap: "10px", marginBottom: "10px", flexWrap: "wrap" }}>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)}
-            style={{ minHeight: "44px", padding: "8px 11px", borderRadius: "8px", border: "1px solid #EDE8E1", fontFamily: "'Sora',sans-serif" }} />
-          <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}
-            style={{ minHeight: "44px", padding: "8px 11px", borderRadius: "8px", border: "1px solid #EDE8E1", fontFamily: "'Sora',sans-serif" }}
-            aria-label="Mode">
-            <option value="in_person">In person</option>
-            <option value="phone">Phone call</option>
-            <option value="text">Text / WhatsApp</option>
-            <option value="video">Video call</option>
-          </select>
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-            <input type="checkbox" checked={attended} onChange={(e) => setAttended(e.target.checked)} />
-            Attended
+
+        {/* Meta grid — every field labelled; 2-col on phone, wraps clean. */}
+        <div className="sess-meta">
+          <label>
+            Date
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
-          {kind === "support_session" && (
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+          <label>
+            Mode
+            <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
+              <option value="in_person">In person</option>
+              <option value="phone">Phone call</option>
+              <option value="text">Text / WhatsApp</option>
+              <option value="video">Video call</option>
+            </select>
+          </label>
+          <span className="toggle">
+            <input type="checkbox" checked={attended} onChange={(e) => setAttended(e.target.checked)} id="sess-attended" />
+            <label htmlFor="sess-attended" style={{ cursor: "pointer", font: "inherit", textTransform: "none", letterSpacing: 0, color: "inherit" }}>Attended</label>
+          </span>
+          {kind === "support_session" ? (
+            <label>
               Minutes
-              <input type="number" value={duration} min={5} max={240} onChange={(e) => setDuration(Math.max(5, Math.min(240, Number(e.target.value) || 60)))}
-                style={{ width: 70, minHeight: 36, padding: "4px 8px", borderRadius: 6, border: "1px solid #EDE8E1" }} />
+              <input type="number" value={duration} min={5} max={240} onChange={(e) => setDuration(Math.max(5, Math.min(240, Number(e.target.value) || 60)))} />
             </label>
+          ) : (
+            <span className="toggle">
+              <input type="checkbox" checked={everythingOk} onChange={(e) => setEverythingOk(e.target.checked)} id="sess-ok" />
+              <label htmlFor="sess-ok" style={{ cursor: "pointer", font: "inherit", textTransform: "none", letterSpacing: 0, color: "inherit" }}>Everything OK</label>
+            </span>
           )}
-          {kind === "wellbeing_check" && (
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-              <input type="checkbox" checked={everythingOk} onChange={(e) => setEverythingOk(e.target.checked)} />
-              Everything OK
-            </label>
-          )}
-          {/* Legacy frequency — kept for back-compat with existing analytics / exports. */}
-          <select value={type} onChange={(e) => setType(e.target.value as SessionType)}
-            style={{ minHeight: "44px", padding: "8px 11px", borderRadius: "8px", border: "1px solid #EDE8E1", fontFamily: "'Sora',sans-serif" }}
-            aria-label="Frequency">
-            <option value="daily">Daily</option>
-            <option value="weekly">Weekly</option>
-            <option value="monthly">Monthly</option>
-          </select>
+          <label className="full">
+            Recurs
+            <select value={type} onChange={(e) => setType(e.target.value as SessionType)}>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </label>
         </div>
+
         {/* 114 — Per-active-objective note boxes (only when support_session + plan has active objectives). */}
         {kind === "support_session" && activeObjectives.length > 0 && (
-          <div style={{ display: "grid", gap: 10, marginBottom: 10 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "#7A8499", letterSpacing: "0.04em" }}>
+          <div style={{ display: "grid", gap: 10, marginBottom: 12 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--slate-2)", letterSpacing: "0.04em" }}>
               Areas from this tenant&apos;s support plan — leave blank what you didn&apos;t cover today.
             </div>
             {activeObjectives.map((obj) => (
@@ -354,53 +362,69 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
                   value={areaNotes[obj.id] ?? ""}
                   onChange={(e) => setAreaNotes((p) => ({ ...p, [obj.id]: e.target.value }))}
                   placeholder={`What happened today on "${obj.title}"? Follow-up from last time?`}
-                  style={{ width: "100%", minHeight: 70, padding: 10, borderRadius: 8, border: "1px solid #EDE8E1", fontFamily: "'Sora',sans-serif", fontSize: 13.5, boxSizing: "border-box", resize: "vertical" }}
+                  style={{ width: "100%", minHeight: 70, padding: 10, borderRadius: 8, border: "1px solid var(--line)", fontFamily: "inherit", fontSize: 13.5, boxSizing: "border-box", resize: "vertical" }}
                 />
               </label>
             ))}
           </div>
         )}
-        {/* When support_session + no active objectives, nudge the worker to fill the support plan first. */}
+
+        {/* When support_session + no active objectives, nudge the worker
+            — now with an inline CTA so they don't abandon the form. */}
         {kind === "support_session" && activeObjectives.length === 0 && (
-          <div style={{ padding: "10px 12px", borderRadius: 10, background: "#FFFBF4", border: "1px dashed #E8A84C", marginBottom: 10, fontSize: 13, color: "#8A5A00" }}>
-            This tenant doesn&apos;t have active support areas yet. Open the <strong>Support plan</strong> tab and tick which areas apply (Banking, GP, Mental health, etc.) — then the session form will show one note box per area.
+          <div className="sess-areas-nudge">
+            This tenant doesn&apos;t have active support areas yet. Tick which areas apply (Banking, GP, Mental health…) and each one gets its own note box here.
+            <br />
+            <Link href={`/tenants/${tenantId}?tab=support-plan`} className="sess-pick">Pick areas now →</Link>
           </div>
         )}
-        <div style={{ position: "relative" }}>
+
+        {/* Phone primary CTA — Voice sits ABOVE the textarea.
+            Hidden on desktop by CSS (display:none unless ≤640px). */}
+        <button
+          type="button"
+          className={`sess-voice-primary${listening ? " listening" : ""}`}
+          onClick={toggleVoice}
+          disabled={!voiceSupported}
+          aria-label={listening ? "Stop recording" : "Start voice-to-text"}
+        >
+          {listening ? <><span className="pulse-dot" aria-hidden="true" />Listening — tap to stop</> : <>🎤 Hold a conversation — I&apos;ll type it for you</>}
+        </button>
+
+        <div className="sess-note-wrap">
           <textarea
             value={notes}
             onChange={(e) => { setNotes(e.target.value); baseNotesRef.current = e.target.value.trim(); }}
-            placeholder={listening ? "Listening — speak, and the words appear here as you talk…" : "Session notes… or press 🎤 and just talk"}
-            style={{ width: "100%", minHeight: "120px", padding: "11px", borderRadius: "8px", border: `1px solid ${listening ? "#E05252" : "#EDE8E1"}`, fontFamily: "'Sora',sans-serif", fontSize: "14px", boxSizing: "border-box", resize: "vertical", boxShadow: listening ? "0 0 0 3px rgba(224,82,82,.12)" : undefined }}
+            placeholder={listening ? "Listening — speak, and the words appear here as you talk…" : "Session notes, or use voice above"}
+            className={listening ? "listening" : ""}
           />
           {listening && interim && <div aria-live="polite" style={{ position: "absolute", left: 12, right: 12, bottom: 10, fontSize: 13.5, color: "#8A93A0", fontStyle: "italic", pointerEvents: "none", background: "rgba(255,255,255,.85)", padding: "2px 4px", borderRadius: 4 }}>{interim}…</div>}
         </div>
+
         <AiAssist purpose="session" value={notes} onChange={setNotes} />
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "10px" }}>
+
+        <div className="sess-actions-row">
           {(() => {
             // 114 — accept either per-area notes (support_session) OR the
             // freeform notes box (wellbeing + support fallback) as enough to save.
             const hasAreaNotes = Object.values(areaNotes).some((n) => n.trim().length > 0);
             const canSave = hasAreaNotes || notes.trim().length > 0;
             return (
-              <button
-                onClick={save}
-                disabled={saving || !canSave}
-                style={{ minHeight: "44px", padding: "0 20px", borderRadius: "8px", border: "none", background: "var(--navy)", color: "#fff", fontWeight: 600, fontSize: "13px", cursor: saving || !canSave ? "not-allowed" : "pointer", fontFamily: "'Sora',sans-serif" }}
-              >
+              <button onClick={save} disabled={saving || !canSave} className="save">
                 {saving ? "Saving…" : kind === "wellbeing_check" ? "Save check" : "Save session"}
               </button>
             );
           })()}
+          {/* Desktop-only ghost voice; phone uses the amber primary above. */}
           <button
             onClick={toggleVoice}
             title={voiceSupported ? "Voice to text" : "Voice not supported in this browser"}
             disabled={!voiceSupported}
-            style={{ minHeight: "44px", padding: "0 14px", borderRadius: "8px", border: "1px solid #EDE8E1", background: listening ? "rgba(224,82,82,0.1)" : "#fff", color: listening ? "#E05252" : "#7A8499", cursor: voiceSupported ? "pointer" : "not-allowed", fontSize: "13px" }}
+            className={`voice-ghost${listening ? " listening" : ""}`}
           >
-            {listening ? <><span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: "#E05252", marginRight: 6, animation: "jdpulse 1.2s ease-out infinite" }} />Stop</> : "🎤 Voice"}
+            {listening ? <><span className="pulse-dot" aria-hidden="true" />Stop</> : <>🎤 Voice</>}
           </button>
-          {!voiceSupported && <span style={{ fontSize: "12px", color: "#7A8499" }}>Voice not supported in this browser.</span>}
+          {!voiceSupported && <span style={{ fontSize: "12px", color: "var(--slate)" }}>Voice not supported in this browser.</span>}
           {msg && <span style={{ fontSize: "13px", color: msg.startsWith("✓") ? "#1E7F4F" : "#E05252" }}>{msg}</span>}
         </div>
       </div>

@@ -42,8 +42,18 @@ export function AiAssist({ purpose, value, onChange, context }: { purpose: Purpo
     </button>
   );
 
+  // Empty state: just the hint — don't crowd the form with disabled buttons
+  // (especially on phone where 4 wrapping buttons eat half the screen).
+  if (empty) {
+    return (
+      <div style={{ marginTop: 6, fontSize: 11.5, color: "var(--slate-2)", fontWeight: 500, lineHeight: 1.4 }}>
+        ✨ Type or dictate a few words — then I can draft from them, tidy, or shorten.
+      </div>
+    );
+  }
+
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: -4 }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
       <span style={{ fontSize: 12, color: "var(--slate-2)", fontWeight: 600 }}>✨ Help me write</span>
       {btn("draft", "Draft from my notes", "Turn rough notes or bullet points into the full note")}
       {btn("tidy", "Tidy up", "Fix grammar and flow — keeps every fact exactly as typed")}

@@ -103,7 +103,7 @@ export default function TodayPage() {
 
       {/* ── 1. ANALYTICS ─────────────────────────────────────────── */}
       <section className="dash-sec" aria-label="Analytics">
-        <div className="sec-hd"><span className="sec-n">1</span><h2>Analytics</h2><span className="muted" style={{ fontSize: 12.5 }}>How the business is doing, in one picture</span></div>
+        <div className="sec-hd"><span className="sec-n" aria-hidden="true">01</span><h2>Analytics</h2><span className="muted">How the business is doing, in one picture</span></div>
         <div className="an-grid">
           <OccupancyCard a={analytics} open={analyticsOpen === "occ"} onToggle={() => setAnalyticsOpen((v) => v === "occ" ? null : "occ")} />
           <ComplianceCard a={analytics} open={analyticsOpen === "comp"} onToggle={() => setAnalyticsOpen((v) => v === "comp" ? null : "comp")} />
@@ -118,7 +118,7 @@ export default function TodayPage() {
 
       {/* ── 2. TASKS ─────────────────────────────────────────────── */}
       <section className="dash-sec" aria-live="polite" aria-label="Tasks">
-        <div className="sec-hd"><span className="sec-n">2</span><h2>Tasks</h2><span className="muted" style={{ fontSize: 12.5 }}>What needs you today</span></div>
+        <div className="sec-hd"><span className="sec-n" aria-hidden="true">02</span><h2>Tasks</h2><span className="muted">What needs you today</span></div>
 
         <div className="how" aria-label="How this works">
           <div><b><i>1</i>The system watches</b>Housing benefit, service charges, repairs, signatures and handovers.</div>
@@ -174,7 +174,7 @@ export default function TodayPage() {
 
       {/* ── 3. SIGNUP TIMELINE ───────────────────────────────────── */}
       <section className="dash-sec" aria-label="Signup timeline">
-        <div className="sec-hd"><span className="sec-n">3</span><h2>Signup timeline</h2><span className="muted" style={{ fontSize: 12.5 }}>Every tenant · lead → viewing → signed → moved in → claim → email → portal → moved out</span></div>
+        <div className="sec-hd"><span className="sec-n" aria-hidden="true">03</span><h2>Signup timeline</h2><span className="muted">Every tenant · lead → viewing → signed → moved in → claim → email → portal → moved out</span></div>
 
         <section className="card">
           <div className="ch"><h3>Where every tenant is</h3><span className="muted" style={{ fontSize: 12 }}>1 lead · 2 viewing · 3 signed · 4 moved in · 5 claim · 6 email · 7 portal · 8 moved out</span></div>
