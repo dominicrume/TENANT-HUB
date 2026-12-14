@@ -430,26 +430,13 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
               style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #FDE68A", fontSize: "13px", boxSizing: "border-box", resize: "vertical" }}
             />
 
-            <div className="no-print" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "12px", marginTop: "14px" }}>
-              <DigitalSignaturePad
-                label="Tenant signature"
-                value={rev.tenant_signature}
-                onChange={(b64) => {
-                  const newReviews = [...(data.reviews ?? [])];
-                  newReviews[rIdx] = { ...rev, tenant_signature: b64 };
-                  setData({ ...data, reviews: newReviews });
-                }}
-              />
-              <DigitalSignaturePad
-                label="Worker signature"
-                value={rev.worker_signature}
-                onChange={(b64) => {
-                  const newReviews = [...(data.reviews ?? [])];
-                  newReviews[rIdx] = { ...rev, worker_signature: b64 };
-                  setData({ ...data, reviews: newReviews });
-                }}
-              />
-            </div>
+            {/* 171 — Rume, 2026-12-14: "Why there duplication and a lot of
+                signature boxes here?" The per-review Tenant/Worker pads
+                were duplicates of the overall plan sign-off below and the
+                per-step note signatures from 171. Removed. Existing saved
+                signatures stay in the stored JSON for back-compat (schema
+                fields kept optional) — just no longer rendered. The two
+                that matter are: per-note (above) and plan-overall (below). */}
           </div>
         ))}
       </div>
