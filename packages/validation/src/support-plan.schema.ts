@@ -303,6 +303,12 @@ export const SupportPlanStepCommentSchema = z.object({
   by: z.string(),
   /** The comment body. */
   text: z.string().min(1),
+  /** 170 — base64 PNG signature from DigitalSignaturePad. Rume (2026-12-14):
+   *  "I need a signature to also be on this part of it and it should prompt
+   *  you to sign as you're saving the information for the support session."
+   *  Optional for back-compat with existing pre-170 notes; the UI now
+   *  prompts for a signature every time a note is added. */
+  signature: z.string().optional(),
 });
 export type SupportPlanStepComment = z.infer<typeof SupportPlanStepCommentSchema>;
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { CanonicalTenant } from "@tenant-hub/validation";
 import { SUPPORT_PLAN_PRESETS, SupportPlan, SupportPlanObjective, SupportPlanStep, SupportPlanReview } from "@tenant-hub/validation";
 import { DigitalSignaturePad } from "../form/DigitalSignaturePad";
@@ -63,33 +63,72 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
 
   useEffect(() => { void load(); }, [load]);
 
-  async function onSave() {
-    if (!data) return;
+  // 170 — Rume (2026-12-14): "I noticed this did not save when I clicked
+  // on Add — why the hell are sessions not being saved?" Before this,
+  // updateObjective() only mutated local React state and `onSave()` only
+  // fired from an explicit button at the bottom of the panel. Pressing Add
+  // on a per-step note appeared to work but was lost on reload. Fixed with
+  // a debounced autosave that persists every `data` change to the server,
+  // with an AbortController so a burst of edits doesn't race in-flight
+  // saves. The "Save Support Plan" button stays for a manual flush; the
+  // status chip now reads "Autosaving… / ✓ Saved HH:MM:SS".
+  const lastSavedRef = useRef<string | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveAbortRef = useRef<AbortController | null>(null);
+
+  const persist = useCallback(async (payload: SupportPlan, source: "auto" | "manual") => {
+    if (saveAbortRef.current) saveAbortRef.current.abort();
+    const ctrl = new AbortController();
+    saveAbortRef.current = ctrl;
     setSaving(true);
     setSaveMsg(null);
-    const res = await fetch(`/api/tenants/${tenantId}/forms`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ template_id: "reliance-support-plan", data }),
-    });
-    setSaving(false);
-    if (!res.ok) {
-      const b = await res.json().catch(() => null);
-      setSaveMsg(`✗ Save failed${b?.error ? ` — ${b.error}` : ""}`);
-      // 128: the inline text is the local signal; the toast is the global one.
-      toast.err(b?.error ?? "Support plan save failed");
-      return;
+    try {
+      const res = await fetch(`/api/tenants/${tenantId}/forms`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ template_id: "reliance-support-plan", data: payload }),
+        signal: ctrl.signal,
+      });
+      if (!res.ok) {
+        const b = await res.json().catch(() => null);
+        setSaveMsg(`✗ Save failed${b?.error ? ` — ${b.error}` : ""}`);
+        toast.err(b?.error ?? "Support plan save failed");
+        return;
+      }
+      lastSavedRef.current = JSON.stringify(payload);
+      setSaveMsg(`✓ Saved ${new Date().toLocaleTimeString("en-GB")}`);
+      if (source === "manual") toast.ok("Support plan saved");
+      // 120 — broadcast so SessionsTab (and any other panel reading the plan)
+      // re-fetches the active objectives without a full page reload.
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("support-plan:saved", { detail: { tenantId } }));
+      }
+    } catch (e) {
+      if ((e as { name?: string })?.name === "AbortError") return;
+      setSaveMsg("✗ Save failed — network error");
+    } finally {
+      if (saveAbortRef.current === ctrl) saveAbortRef.current = null;
+      setSaving(false);
     }
-    setSaveMsg(`✓ Saved at ${new Date().toLocaleTimeString("en-GB")}`);
-    toast.ok("Support plan saved");
-    // 120 — broadcast so SessionsTab (and any other panel reading the plan)
-    // re-fetches the active objectives without a full page reload. Without
-    // this, ticking a new objective and bouncing to Sessions showed the
-    // stale per-area box set until the user manually refreshed.
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("support-plan:saved", { detail: { tenantId } }));
-    }
+  }, [tenantId]);
+
+  async function onSave() {
+    if (!data) return;
+    if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; }
+    await persist(data, "manual");
   }
+
+  // Debounced autosave on every data change. Skips the first fire so the
+  // freshly-loaded plan doesn't ping the server with no user edit.
+  useEffect(() => {
+    if (!data) return;
+    const serialized = JSON.stringify(data);
+    if (lastSavedRef.current === null) { lastSavedRef.current = serialized; return; }
+    if (lastSavedRef.current === serialized) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => { void persist(data, "auto"); }, 800);
+    return () => { if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; } };
+  }, [data, persist]);
 
   function updateObjective(catIdx: number, objIdx: number, updater: (obj: SupportPlanObjective) => SupportPlanObjective) {
     if (!data) return;
@@ -248,7 +287,7 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
                               s.description = text;
                               return {...o, steps: newSteps};
                             })}
-                            onAddComment={(text) => updateObjective(catIdx, objIdx, (o) => {
+                            onAddComment={(text, signature) => updateObjective(catIdx, objIdx, (o) => {
                               const newSteps = [...o.steps];
                               const s = newSteps[stepIdx];
                               if (!s) return o;
@@ -257,6 +296,7 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
                                 at: new Date().toISOString(),
                                 by: profile?.full_name ?? "Support Worker",
                                 text,
+                                signature,
                               });
                               s.comments = comments;
                               return {...o, steps: newSteps};
@@ -453,7 +493,7 @@ export function SupportPlanTab({ tenantId, tenant }: { tenantId: string; tenant?
             cursor: saving ? "not-allowed" : "pointer",
           }}
         >
-          {saving ? "Saving…" : "Save Support Plan"}
+          {saving ? "Saving…" : "Save now"}
         </button>
 
         {saveMsg && (
@@ -486,9 +526,14 @@ function StepRow({
   workerName: string;
   onToggle: (checked: boolean) => void;
   onEditDescription: (text: string) => void;
-  onAddComment: (text: string) => void;
+  onAddComment: (text: string, signature: string) => void;
 }) {
   const [draft, setDraft] = useState("");
+  // 170 — note-signing modal. Rume: "I need a signature to also be on this
+  // part of it and it should prompt you to sign as you're saving." Pressing
+  // Add/Enter now opens the pad; the note isn't posted until it's signed.
+  const [pendingText, setPendingText] = useState<string | null>(null);
+  const [pendingSig, setPendingSig] = useState<string>("");
   const comments = Array.isArray(step.comments) ? step.comments : [];
 
   return (
@@ -523,38 +568,49 @@ function StepRow({
         </div>
       </div>
 
-      {/* Threaded per-step comments. One line each, with "<name> · <date> — <text>" so the paper trail reads sequentially. */}
+      {/* Threaded per-step comments. One line each, with "<name> · <date> — <text>" so the paper trail reads sequentially.
+          170 — each signed note now shows a ✍ chip with the worker's signature as a tooltip image so you can see *who* actually posted it. */}
       {comments.length > 0 && (
         <ol style={{ margin: "4px 0 0 28px", padding: 0, fontSize: "12px", color: "var(--navy)", listStyle: "decimal" }}>
           {comments.map((c, i) => (
-            <li key={i} style={{ marginBottom: "4px", lineHeight: 1.4 }}>
+            <li key={i} style={{ marginBottom: "6px", lineHeight: 1.4 }}>
               <span style={{ fontWeight: 600 }}>{c.by}</span>
               <span style={{ color: "#7A8499" }}> · {c.at.slice(0, 10)}</span>
               <span> — {c.text}</span>
+              {c.signature && (
+                <span title="Signed note — click to view signature" style={{ marginLeft: 8, display: "inline-flex", alignItems: "center", gap: 4, padding: "1px 7px", borderRadius: 10, background: "rgba(30,127,79,.1)", color: "#1E7F4F", fontSize: 10.5, fontWeight: 700, verticalAlign: "middle" }}>
+                  <span aria-hidden="true">✍</span>signed
+                </span>
+              )}
+              {c.signature && (
+                <div style={{ marginTop: 4, marginLeft: 2 }}>
+                  {/* Signature is a base64 data-URL, not a remote asset — next/image would add overhead without optimizing it. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={c.signature} alt={`${c.by}'s signature`} style={{ height: 32, maxWidth: 160, border: "1px solid #EDE8E1", borderRadius: 4, background: "#fff", padding: 2 }} />
+                </div>
+              )}
             </li>
           ))}
         </ol>
       )}
 
-      {/* Add-a-note row. Stays visible even on a completed step so a quarterly review can add "revisited" comments. */}
+      {/* Add-a-note row. Stays visible even on a completed step so a quarterly review can add "revisited" comments.
+          170 — Add/Enter opens a sign-to-save modal; the note isn't appended until the worker signs. */}
       <div style={{ display: "flex", gap: "8px", marginLeft: "28px" }}>
         <input
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && draft.trim()) {
-              onAddComment(draft.trim());
-              setDraft("");
-            }
+            if (e.key === "Enter" && draft.trim()) { setPendingText(draft.trim()); setPendingSig(""); }
           }}
-          placeholder={`Add a note as ${workerName} — press Enter`}
+          placeholder={`Add a note as ${workerName} — press Enter to sign`}
           style={{ flex: 1, minWidth: 0, padding: "6px 10px", borderRadius: "6px", border: "1px solid #E2E8F0", fontSize: "12px", background: "#FFFFFF" }}
         />
         <button
           type="button"
           disabled={!draft.trim()}
-          onClick={() => { onAddComment(draft.trim()); setDraft(""); }}
+          onClick={() => { if (draft.trim()) { setPendingText(draft.trim()); setPendingSig(""); } }}
           style={{
             padding: "6px 12px",
             borderRadius: "6px",
@@ -566,9 +622,56 @@ function StepRow({
             cursor: draft.trim() ? "pointer" : "not-allowed",
           }}
         >
-          Add
+          Add &amp; sign
         </button>
       </div>
+
+      {/* 170 — Sign-to-save modal. Rume: "it should prompt you to sign as
+          you're saving the information for the support session." Pressing
+          Add doesn't post the note until the worker signs; Cancel abandons. */}
+      {pendingText !== null && (
+        <div role="dialog" aria-modal="true" aria-label="Sign this note to save"
+          style={{ position: "fixed", inset: 0, background: "rgba(15,28,46,.55)", zIndex: 60, display: "grid", placeItems: "center", padding: 16 }}
+          onClick={() => { setPendingText(null); setPendingSig(""); }}
+        >
+          <div onClick={(e) => e.stopPropagation()}
+            style={{ width: "100%", maxWidth: 480, background: "#fff", borderRadius: 16, padding: 20, boxShadow: "0 20px 60px rgba(15,28,46,.24)", display: "grid", gap: 14 }}
+          >
+            <div>
+              <h4 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "var(--navy)" }}>Sign to save this note</h4>
+              <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "#7A8499" }}>Signing as <strong>{workerName}</strong> · {new Date().toLocaleDateString("en-GB")}</p>
+            </div>
+            <div style={{ padding: "10px 12px", background: "#F8F4EF", borderRadius: 8, fontSize: 13, color: "var(--navy)", lineHeight: 1.4 }}>
+              &ldquo;{pendingText}&rdquo;
+            </div>
+            <DigitalSignaturePad
+              label="Your signature"
+              value={pendingSig}
+              onChange={(b64) => setPendingSig(b64)}
+            />
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 4 }}>
+              <button
+                type="button"
+                onClick={() => { setPendingText(null); setPendingSig(""); }}
+                style={{ minHeight: 44, padding: "0 16px", borderRadius: 8, border: "1px solid #EDE8E1", background: "#fff", color: "var(--navy)", fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!pendingSig || !pendingSig.startsWith("data:image")}
+                onClick={() => {
+                  onAddComment(pendingText, pendingSig);
+                  setPendingText(null); setPendingSig(""); setDraft("");
+                }}
+                style={{ minHeight: 44, padding: "0 20px", borderRadius: 8, border: "none", background: (!pendingSig || !pendingSig.startsWith("data:image")) ? "#B8BFCC" : "var(--navy)", color: "#fff", fontWeight: 700, fontSize: 13, cursor: (!pendingSig || !pendingSig.startsWith("data:image")) ? "not-allowed" : "pointer", fontFamily: "inherit" }}
+              >
+                Sign &amp; save note
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
