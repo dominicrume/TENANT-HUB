@@ -310,21 +310,24 @@ function OccupancyCard({ a, open, onToggle }: { a: Analytics | null; open: boole
 
 function ComplianceCard({ a, open, onToggle }: { a: Analytics | null; open: boolean; onToggle: () => void }) {
   const c = a?.compliance;
+  const expiredCount = c ? c.issues.filter((i) => i.status === "expired").length : 0;
+  const missingOnlyCount = c ? Math.max(0, c.missing - expiredCount) : 0;
   const bad = (c?.missing ?? 0) + (c?.expiringIn30 ?? 0);
   const tone = (c?.missing ?? 0) > 0 ? "attn" : (c?.expiringIn30 ?? 0) > 0 ? "warn" : "ok";
   return (
     <article className="an-card">
-      <div className="an-head"><b>Compliance</b><span className="muted" style={{ fontSize: 12 }}>certificates on file against what each property needs</span></div>
+      <div className="an-head"><b>Compliance</b><span className="muted" style={{ fontSize: 12 }}>expired vs missing certificates &amp; leases</span></div>
       <div className="an-body">
         <ComplianceDonut held={c?.held ?? 0} missing={c?.missing ?? 0} expiring={c?.expiringIn30 ?? 0} />
         <div className="an-figures">
-          <div className={`big t-${tone}`}>{a === null ? "—" : bad === 0 ? "All in" : bad}<span className="unit">{bad === 0 ? "" : bad === 1 ? "to sort" : "to sort"}</span></div>
+          <div className={`big t-${tone}`}>{a === null ? "—" : bad === 0 ? "All in" : bad}<span className="unit">{bad === 0 ? "" : "to sort"}</span></div>
           <div className="legend">
-            <span><i className="d missing" /> {c?.missing ?? "—"} missing or out of date</span>
+            <span><i className="d missing" /> {a === null ? "—" : expiredCount} expired</span>
+            <span><i className="d missing" /> {a === null ? "—" : missingOnlyCount} missing</span>
             <span><i className="d expiring" /> {c?.expiringIn30 ?? "—"} expiring in 30 days</span>
             <span><i className="d held" /> {c?.held ?? "—"} valid</span>
           </div>
-          <button type="button" className="btn ghost sm" onClick={onToggle} aria-expanded={open}>{open ? "Hide list" : "See what's missing"}</button>
+          <button type="button" className="btn ghost sm" onClick={onToggle} aria-expanded={open}>{open ? "Hide list" : "See expired & missing"}</button>
         </div>
       </div>
       {open && (

@@ -83,6 +83,7 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
   const [areaNotes, setAreaNotes] = useState<Record<string, string>>({});
   // Last session's objectives — the Golden Thread prompt.
   const [lastCovered, setLastCovered] = useState<{ when: string; ids: string[] } | null>(null);
+  const [proofFile, setProofFile] = useState<File | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/sessions?tenantId=${tenantId}`);
@@ -198,9 +199,48 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
 
   const mailto = (s: Session) => `mailto:?subject=${encodeURIComponent(`Support session · ${tenantName ?? "tenant"} · ${formatShortDate(s.session_date)}`)}&body=${encodeURIComponent(`${s.session_type.toUpperCase()} session · ${formatShortDate(s.session_date)} · logged by ${s.entered_by_name ?? "—"}\n\n${s.notes}\n\nSigned: support worker ${s.worker_signed_at ? "✓" : "—"} · tenant ${s.tenant_signed_at ? "✓" : "—"}\n\nSent from Tenant Hub.`)}`;
 
+  async function captureGps(): Promise<string | null> {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) return null;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), 2500);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          clearTimeout(timer);
+          resolve(`${pos.coords.latitude.toFixed(5)},${pos.coords.longitude.toFixed(5)}`);
+        },
+        () => {
+          clearTimeout(timer);
+          resolve(null);
+        },
+        { enableHighAccuracy: false, timeout: 2200, maximumAge: 60000 },
+      );
+    });
+  }
+
   async function save() {
     setSaving(true);
     setMsg(null);
+
+    const gps = await captureGps();
+    const stampIso = new Date().toISOString();
+    let uploadedProofName: string | null = null;
+
+    if (proofFile) {
+      const fd = new FormData();
+      fd.append("entity", "tenant");
+      fd.append("id", tenantId);
+      fd.append("kind", "document");
+      fd.append("type", `Session Proof · ${stampIso.slice(0, 10)}`);
+      fd.append("file", proofFile);
+      const upRes = await fetch("/api/files/upload", { method: "POST", body: fd });
+      if (!upRes.ok) {
+        const ub = await upRes.json().catch(() => null);
+        setSaving(false);
+        setMsg(`✗ ${ub?.error ?? "Could not upload proof photo"}`);
+        return;
+      }
+      uploadedProofName = proofFile.name;
+    }
 
     // 114 — for a support_session with active objectives, we assemble the
     // per-objective notes AND a rolled-up `notes` string (required by the
@@ -217,11 +257,17 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
         }).join("\n\n")
       : notes.trim();
 
+    const stampParts = [
+      `Time: ${stampIso}`,
+      gps ? `GPS: ${gps}` : null,
+      uploadedProofName ? `Photo: ${uploadedProofName}` : null,
+    ].filter(Boolean);
+
     const body: Record<string, unknown> = {
       tenant_id: tenantId,
       session_type: type,
       session_date: date,
-      notes: rolledUp || notes.trim() || "(no notes)",
+      notes: `${rolledUp || notes.trim() || "(no notes)"}\n\n[Audit Stamp · ${stampParts.join(" · ")}]`,
       kind,
       mode,
       attended,
@@ -246,7 +292,7 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
     const created = await res.json().catch(() => null);
     const row = (Array.isArray(created) ? created[0] : created) as Session | null;
     setMsg("✓ Session saved — now both of you sign it off below");
-    setNotes(""); setInterim(""); setAreaNotes({});
+    setNotes(""); setInterim(""); setAreaNotes({}); setProofFile(null);
     await load(); await loadLast();
     if (row?.id) setSigning(row);
   }
@@ -402,6 +448,22 @@ export function SessionsTab({ tenantId, tenantName }: { tenantId: string; tenant
         </div>
 
         <AiAssist purpose="session" value={notes} onChange={setNotes} />
+
+        <label style={{ display: "grid", gap: 6, fontSize: "12.5px", fontWeight: 600, color: "var(--navy)" }}>
+          Photo proof (optional — room, house check, or activity; stamped with time &amp; GPS)
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => setProofFile(e.target.files?.[0] ?? null)}
+            style={{ fontSize: "13px" }}
+          />
+          {proofFile && (
+            <span style={{ fontSize: "12px", color: "var(--slate)", fontWeight: 400 }}>
+              Attached: {proofFile.name}
+            </span>
+          )}
+        </label>
 
         <div className="sess-actions-row">
           {(() => {
