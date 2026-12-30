@@ -8,8 +8,13 @@ describe("RBAC matrix", () => {
     expect(can("manager", "audit_logs", "read")).toBe(true);
   });
 
-  it("support_worker cannot delete tenants", () => {
+  it("support_worker is add-only on committed records (no update or delete)", () => {
+    expect(can("support_worker", "tenants", "create")).toBe(true);
+    expect(can("support_worker", "tenants", "update")).toBe(false);
     expect(can("support_worker", "tenants", "delete")).toBe(false);
+    expect(can("support_worker", "sessions", "create")).toBe(true);
+    expect(can("support_worker", "sessions", "update")).toBe(false);
+    expect(can("support_worker", "sessions", "delete")).toBe(false);
   });
 
   it("tenant can only read own record", () => {

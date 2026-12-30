@@ -36,6 +36,7 @@ export function SupportWorkerDashboard({ firstName }: { firstName?: string }) {
   const [missedReason, setMissedReason] = useState<string>(MISSED_REASONS[0]);
   const [mode, setMode] = useState<"in_person" | "phone" | "text" | "video">("in_person");
   const [notes, setNotes] = useState("");
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
   const loadSessions = useCallback(async () => {
@@ -91,17 +92,61 @@ export function SupportWorkerDashboard({ firstName }: { firstName?: string }) {
       .sort((a, b) => a.full_name.localeCompare(b.full_name));
   }, [activeTenants, search]);
 
+  async function captureGps(): Promise<string | null> {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) return null;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), 2500);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          clearTimeout(timer);
+          resolve(`${pos.coords.latitude.toFixed(5)},${pos.coords.longitude.toFixed(5)}`);
+        },
+        () => {
+          clearTimeout(timer);
+          resolve(null);
+        },
+        { enableHighAccuracy: false, timeout: 2200, maximumAge: 60000 },
+      );
+    });
+  }
+
   async function submitQuickLog(e: React.FormEvent) {
     e.preventDefault();
     if (!logTarget || !notes.trim()) return;
     setSaving(true);
     try {
+      const gps = await captureGps();
+      const stampIso = new Date().toISOString();
+
+      let uploadedProofName: string | null = null;
+      if (proofFile) {
+        const fd = new FormData();
+        fd.append("entity", "tenant");
+        fd.append("id", logTarget.id);
+        fd.append("kind", "document");
+        fd.append("type", `Session Proof · ${stampIso.slice(0, 10)}`);
+        fd.append("file", proofFile);
+        const upRes = await fetch("/api/files/upload", { method: "POST", body: fd });
+        if (!upRes.ok) {
+          const ub = await upRes.json().catch(() => null);
+          throw new Error(ub?.error ?? "Could not upload proof photo");
+        }
+        uploadedProofName = proofFile.name;
+      }
+
       const isMissed = logTarget.kind === "missed";
-      const finalNotes = isMissed ? `[Missed: ${missedReason}] ${notes.trim()}` : notes.trim();
+      const stampParts = [
+        `Time: ${stampIso}`,
+        gps ? `GPS: ${gps}` : null,
+        uploadedProofName ? `Photo: ${uploadedProofName}` : null,
+      ].filter(Boolean);
+      const baseNote = isMissed ? `[Missed: ${missedReason}] ${notes.trim()}` : notes.trim();
+      const finalNotes = `${baseNote}\n\n[Audit Stamp · ${stampParts.join(" · ")}]`;
+
       const payload = {
         tenant_id: logTarget.id,
         session_type: "weekly",
-        session_date: new Date().toISOString().slice(0, 10),
+        session_date: stampIso.slice(0, 10),
         kind: isMissed ? "wellbeing_check" : logTarget.kind,
         mode,
         attended: !isMissed,
@@ -120,6 +165,7 @@ export function SupportWorkerDashboard({ firstName }: { firstName?: string }) {
       toast.ok(`Logged for ${logTarget.full_name}`);
       setLogTarget(null);
       setNotes("");
+      setProofFile(null);
       await loadSessions();
     } catch (err) {
       toast.err(err instanceof Error ? err.message : "Could not save log");
@@ -521,6 +567,22 @@ export function SupportWorkerDashboard({ firstName }: { firstName?: string }) {
                 }
                 style={{ padding: 10, borderRadius: 10, border: "1px solid var(--line)", fontSize: 14, fontFamily: "inherit", resize: "vertical" }}
               />
+            </label>
+
+            <label style={{ display: "grid", gap: 6, fontSize: 12.5, fontWeight: 600 }}>
+              Photo proof (optional — room, house check, or activity)
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => setProofFile(e.target.files?.[0] ?? null)}
+                style={{ fontSize: 13 }}
+              />
+              {proofFile && (
+                <span className="muted" style={{ fontSize: 12 }}>
+                  Attached: {proofFile.name} (stamped with time &amp; GPS on save)
+                </span>
+              )}
             </label>
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>

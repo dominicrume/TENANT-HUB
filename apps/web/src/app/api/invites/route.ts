@@ -5,8 +5,8 @@ import { db, inviteUser } from "@tenant-hub/db";
 export const POST = withRouteHandler(
   { resource: "sessions", action: "create", rateLimit: true }, // Using sessions as proxy for managers
   async (req, _context, auth) => {
-    if (auth.actor.user_role !== "manager") {
-      return NextResponse.json({ error: "Only managers can invite team members" }, { status: 403 });
+    if (auth.actor.user_role !== "manager" && auth.actor.user_role !== "admin") {
+      return NextResponse.json({ error: "Only admins or managers can invite team members" }, { status: 403 });
     }
 
     const body = await req.json();
