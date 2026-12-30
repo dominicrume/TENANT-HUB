@@ -16,7 +16,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "../../contexts/AuthContext";
-import { Shell, STAFF_NAV, type Workspace } from "../../components/Shell";
+import { Shell, navForRole, type Workspace } from "../../components/Shell";
 import { ToastContainer } from "../../components/ToastContainer";
 import { useNeedsYou } from "../../hooks/useNeedsYou";
 import { useHealth } from "../../hooks/useHealth";
@@ -68,9 +68,11 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     return true;
   }
 
+  const isManager = profile?.role === "admin" || profile?.role === "manager";
+
   return (
     <Shell
-      nav={STAFF_NAV}
+      nav={navForRole(profile?.role)}
       // The rail names WHOSE portfolio you're in: the landlord when one is
       // picked (Rume, 2026-10-10: "we're in Dawson and Reliance is still
       // showing at the top — bad"); the organisation only when looking at
@@ -102,7 +104,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       live={live}
       practice={practice}
       primaryAction={{ href: "/intake/new", label: "+ New tenant" }}
-      secondaryAction={{ href: "/properties?addLandlord=1", label: "+ Add landlord" }}
+      secondaryAction={isManager ? { href: "/properties?addLandlord=1", label: "+ Add landlord" } : undefined}
       onSignOut={() => void signOut()}
     >
       {children}

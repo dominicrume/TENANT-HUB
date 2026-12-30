@@ -48,29 +48,41 @@ export interface NavItem {
   mobile?: boolean;
   /** Short label for the tab bar. */
   short?: string;
+  /** Core 5-item rail vs secondary operations/finance group. */
+  section?: "core" | "more";
+  /** If set, only shown to these roles. Undefined = all staff roles. */
+  roles?: Array<"admin" | "manager" | "support_worker">;
 }
 
 /**
- * The staff console nav. New laws joins as its screen ships (docs/
- * BUILD_PLAN.md C35) — Paperwork (C32) has landed. Target: eight items.
- * Sessions, Handovers, Messages, Risk flags and AI live inside the tenant
- * record and People page; Reports and Analytics are reached from Today (C05).
+ * The staff console nav — harmonised around the 5-item core workflow
+ * (Dashboard, Properties, Tenants, Notes QA, Team) so managers have zero
+ * visual clutter, while keeping Finance, Compliance, Repairs and Audit one
+ * click away under "Operations & Finance".
  */
 export const STAFF_NAV: NavItem[] = [
-  { href: "/dashboard",   label: "Dashboard",           icon: "today",     mobile: true },
-  { href: "/tenants",     label: "Tenants",             icon: "people",    mobile: true },
-  { href: "/leads",       label: "Leads",               icon: "leads" },
-  { href: "/properties",  label: "Properties",          icon: "properties", mobile: true },
-  { href: "/diary",       label: "Diary",               icon: "diary",     mobile: true },
-  { href: "/financials",  label: "Financials",          icon: "rent",      mobile: true, short: "Money" },
-  { href: "/reports",     label: "Reports",             icon: "reports" },
-  { href: "/paperwork",   label: "Paperwork",           icon: "paperwork" },
-  { href: "/files",       label: "Files",               icon: "handovers" },
-  { href: "/maintenance", label: "Repairs",             icon: "repairs" },
-  { href: "/new-laws",    label: "New laws",            icon: "audit" },
-  { href: "/support",     label: "Help desk",           icon: "support" },
-  { href: "/audit",       label: "What the system did", icon: "audit",     short: "Log" },
+  { href: "/dashboard",   label: "Dashboard",           icon: "today",     mobile: true, section: "core" },
+  { href: "/properties",  label: "Properties",          icon: "properties", mobile: true, section: "core" },
+  { href: "/tenants",     label: "Tenants",             icon: "people",    mobile: true, section: "core" },
+  { href: "/notes",       label: "Notes QA",            icon: "handovers", mobile: true, short: "Notes", section: "core", roles: ["admin", "manager"] },
+  { href: "/notes",       label: "Notes",               icon: "handovers", mobile: true, short: "Notes", section: "core", roles: ["support_worker"] },
+  { href: "/team",        label: "Team",                icon: "people",    mobile: true, section: "core", roles: ["admin", "manager"] },
+  { href: "/financials",  label: "Financials",          icon: "rent",      short: "Money", section: "more", roles: ["admin", "manager"] },
+  { href: "/diary",       label: "Diary",               icon: "diary",     section: "more" },
+  { href: "/leads",       label: "Leads",               icon: "leads",     section: "more", roles: ["admin", "manager"] },
+  { href: "/paperwork",   label: "Paperwork",           icon: "paperwork", section: "more" },
+  { href: "/maintenance", label: "Repairs",             icon: "repairs",   section: "more" },
+  { href: "/reports",     label: "Reports",             icon: "reports",   section: "more", roles: ["admin", "manager"] },
+  { href: "/files",       label: "Files",               icon: "handovers", section: "more" },
+  { href: "/new-laws",    label: "New laws",            icon: "audit",     section: "more", roles: ["admin", "manager"] },
+  { href: "/support",     label: "Help desk",           icon: "support",   section: "more" },
+  { href: "/audit",       label: "What the system did", icon: "audit",     short: "Log", section: "more", roles: ["admin", "manager"] },
 ];
+
+export function navForRole(role: string | undefined): NavItem[] {
+  if (!role) return STAFF_NAV;
+  return STAFF_NAV.filter((item) => !item.roles || item.roles.includes(role as "admin" | "manager" | "support_worker"));
+}
 
 export const CONTRACTOR_NAV: NavItem[] = [
   { href: "/jobs", label: "My jobs", icon: "repairs", mobile: true },
@@ -174,7 +186,7 @@ export function Shell({
         </Link>
 
         <nav className="nav" aria-label="Main">
-          {nav.map((n) => (
+          {nav.filter((n) => n.section !== "more").map((n) => (
             <Link key={n.href} href={n.href} className={on(n.href) ? "on" : ""} aria-current={on(n.href) ? "page" : undefined}>
               <Icon k={n.icon} />{n.label}
               {n.href === "/dashboard" && needsYou > 0 && (
@@ -182,6 +194,16 @@ export function Shell({
               )}
             </Link>
           ))}
+          {nav.some((n) => n.section === "more") && (
+            <>
+              <div className="nav-group">Operations &amp; Finance</div>
+              {nav.filter((n) => n.section === "more").map((n) => (
+                <Link key={n.href} href={n.href} className={on(n.href) ? "on" : ""} aria-current={on(n.href) ? "page" : undefined}>
+                  <Icon k={n.icon} />{n.label}
+                </Link>
+              ))}
+            </>
+          )}
         </nav>
 
       </aside>

@@ -34,9 +34,11 @@ export default function manifest(): MetadataRoute.Manifest {
     categories:       ["business", "productivity"],
     lang:             "en-GB",
     icons: [
-      // Primary: the single SVG at every size. Chrome 93+ and Safari 17+ use it.
+      { src: "/icon-192.png", type: "image/png", sizes: "192x192", purpose: "any" },
+      { src: "/icon-512.png", type: "image/png", sizes: "512x512", purpose: "any" },
+      { src: "/icon-maskable-512.png", type: "image/png", sizes: "512x512", purpose: "maskable" },
+      // Vector fallback for modern desktop Chrome / Safari
       { src: "/icon.svg", type: "image/svg+xml", sizes: "any", purpose: "any" },
-      // Maskable: the 512 version keeps the M inside the Android adaptive-icon safe zone.
       { src: "/icon-maskable.svg", type: "image/svg+xml", sizes: "512x512", purpose: "maskable" },
     ],
   };

@@ -15,11 +15,27 @@ import { formatMoney, greeting } from "../../../lib/format";
 import { useEffect, useState } from "react";
 import { LEAD_STAGES } from "../../../lib/leads";
 import { JourneyDots } from "../../../components/JourneyDots";
+import { SupportWorkerDashboard } from "../../../components/dashboard/SupportWorkerDashboard";
 import type { TenantJourney } from "../../../lib/journey-server";
 
 interface Analytics {
   occupancy: { rooms: number; filled: number; empty: number; pct: number; byProperty: Array<{ id: string; name: string; filled: number; total: number }> };
   compliance: { required: number; held: number; missing: number; expiringIn30: number; issues: Array<{ propertyId: string; propertyName: string; certName: string; status: "missing" | "expired" | "expiring"; expiresOn: string | null }> };
+  support?: {
+    activeTenants: number;
+    coveredThisWeek: number;
+    needSupport: number;
+    pct: number;
+    recentUpdates: Array<{
+      id: string;
+      tenantId: string;
+      tenantName: string;
+      kind: string;
+      attended: boolean | null;
+      recordedBy: string;
+      createdAt: string;
+    }>;
+  };
 }
 
 interface Landlord { id: string; name: string }
@@ -53,6 +69,9 @@ export default function TodayPage() {
     }).catch(() => {});
   }, []);
   const first = profile?.full_name?.split(" ")[0];
+  if (profile?.role === "support_worker") {
+    return <SupportWorkerDashboard firstName={first} />;
+  }
   const items = data?.items ?? [];
   const n = items.length;
   const dueNow = (journeys ?? []).filter((t) => t.next);
@@ -110,10 +129,37 @@ export default function TodayPage() {
         </div>
         <div className="stats" style={{ marginTop: 14 }}>
           <Link href="/tenants" className="stat"><div className="k">Tenants housed</div><div className="v">{data ? data.stats.peopleHoused : "—"}</div><div className="m">active tenants</div></Link>
+          <Link href="/notes" className="stat"><div className="k">Support coverage</div><div className="v">{analytics?.support ? `${analytics.support.pct}%` : "—"}</div><div className="m">{analytics?.support ? `${analytics.support.needSupport} tenants need support` : "this week"}</div></Link>
           <Link href="/ledger" className="stat"><div className="k">Money owed</div><div className={`v${data && data.stats.moneyOwed > 0 ? " money" : ""}`}>{data ? formatMoney(data.stats.moneyOwed) : "—"}</div><div className="m">{data ? (data.stats.moneyOwed > 0 ? "service charge past its due date" : "nobody is behind") : " "}</div></Link>
           <Link href="/tenants?filter=suspended" className="stat"><div className="k">Housing benefit</div><div className="v">{data ? data.stats.housingBenefitAtRisk : "—"}</div><div className="m">{data ? (data.stats.housingBenefitAtRisk === 0 ? "all claims paying" : "pending or suspended") : " "}</div></Link>
           <Link href="/maintenance" className="stat"><div className="k">Repairs</div><div className="v">{data ? data.stats.repairsOpen : "—"}</div><div className="m">{data ? (data.stats.repairsOpen === 0 ? "nothing open" : "open right now") : " "}</div></Link>
         </div>
+
+        {analytics?.support && analytics.support.recentUpdates.length > 0 && (
+          <section className="card" style={{ marginTop: 14 }}>
+            <div className="ch">
+              <h3>Recent support updates</h3>
+              <Link href="/notes" className="btn ghost sm">Open Notes QA</Link>
+            </div>
+            {analytics.support.recentUpdates.slice(0, 6).map((u) => {
+              const missed = u.attended === false;
+              const label = missed
+                ? (u.kind === "wellbeing_check" ? "Missed wellbeing check" : "Missed support session")
+                : (u.kind === "wellbeing_check" ? "Wellbeing check logged" : "Support session logged");
+              return (
+                <Link key={u.id} href={`/tenants/${u.tenantId}?tab=sessions`} className="li row" style={{ alignItems: "center" }}>
+                  <div className="body">
+                    <b style={{ color: missed ? "var(--brick)" : "inherit" }}>
+                      {label} for {u.tenantName}
+                    </b>
+                    <p>by {u.recordedBy} · {new Date(u.createdAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}</p>
+                  </div>
+                  <span className="act ghost" style={{ marginLeft: "auto" }}>View</span>
+                </Link>
+              );
+            })}
+          </section>
+        )}
       </section>
 
       {/* ── 2. TASKS ─────────────────────────────────────────────── */}
