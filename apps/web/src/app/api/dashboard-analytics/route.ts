@@ -98,57 +98,62 @@ export const GET = withRouteHandler({ resource: "compliance", action: "read" }, 
       },
       compliance: { required, held, missing, expiringIn30: expiring, issues: issues.slice(0, 20) },
       support: await (async () => {
-        const tenantScope = landlordScope(auth, "direct", { col: "t.landlord_id", paramIndex: 2 });
-        const viaTenantScope = landlordScope(auth, "viaTenant", { col: "s.tenant_id", paramIndex: 2 });
-        const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-        const [activeT, coveredT, recentS] = await Promise.all([
-          db().query<{ count: string }>(
-            `SELECT COUNT(*) AS count FROM tenants t WHERE t.org_id = $1 AND t.is_active = true${tenantScope.sql}`,
-            [org, ...tenantScope.params],
-          ),
-          db().query<{ count: string }>(
-            `SELECT COUNT(DISTINCT s.tenant_id) AS count
-             FROM sessions s
-             JOIN tenants t ON t.id = s.tenant_id
-             WHERE t.org_id = $1 AND t.is_active = true AND s.created_at >= $${2 + viaTenantScope.params.length}${viaTenantScope.sql}`,
-            [org, ...viaTenantScope.params, sevenDaysAgo],
-          ),
-          db().query<{
-            id: string;
-            tenant_id: string;
-            tenant_name: string;
-            kind: string | null;
-            attended: boolean | null;
-            entered_by_name: string | null;
-            created_at: string;
-          }>(
-            `SELECT s.id, s.tenant_id, t.full_name AS tenant_name, s.kind, s.attended, s.entered_by_name, s.created_at
-             FROM sessions s
-             JOIN tenants t ON t.id = s.tenant_id
-             WHERE t.org_id = $1${viaTenantScope.sql}
-             ORDER BY s.created_at DESC
-             LIMIT 10`,
-            [org, ...viaTenantScope.params],
-          ),
-        ]);
-        const activeCount = Number(activeT.rows[0]?.count ?? 0);
-        const coveredCount = Number(coveredT.rows[0]?.count ?? 0);
-        const pct = activeCount ? Math.round((coveredCount / activeCount) * 100) : 0;
-        return {
-          activeTenants: activeCount,
-          coveredThisWeek: coveredCount,
-          needSupport: Math.max(0, activeCount - coveredCount),
-          pct,
-          recentUpdates: recentS.rows.map((r) => ({
-            id: r.id,
-            tenantId: r.tenant_id,
-            tenantName: r.tenant_name,
-            kind: r.kind ?? "support_session",
-            attended: r.attended,
-            recordedBy: r.entered_by_name ?? "Staff",
-            createdAt: r.created_at,
-          })),
-        };
+        try {
+          const tenantScope = landlordScope(auth, "tenantsTable", { col: "t.id", paramIndex: 2 });
+          const viaTenantScope = landlordScope(auth, "viaTenant", { col: "s.tenant_id", paramIndex: 2 });
+          const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+          const [activeT, coveredT, recentS] = await Promise.all([
+            db().query<{ count: string }>(
+              `SELECT COUNT(*) AS count FROM tenants t WHERE t.org_id = $1 AND t.is_active = true${tenantScope.sql}`,
+              [org, ...tenantScope.params],
+            ),
+            db().query<{ count: string }>(
+              `SELECT COUNT(DISTINCT s.tenant_id) AS count
+               FROM sessions s
+               JOIN tenants t ON t.id = s.tenant_id
+               WHERE t.org_id = $1 AND t.is_active = true AND s.created_at >= $${2 + viaTenantScope.params.length}${viaTenantScope.sql}`,
+              [org, ...viaTenantScope.params, sevenDaysAgo],
+            ),
+            db().query<{
+              id: string;
+              tenant_id: string;
+              tenant_name: string;
+              kind: string | null;
+              attended: boolean | null;
+              entered_by_name: string | null;
+              created_at: string;
+            }>(
+              `SELECT s.id, s.tenant_id, t.full_name AS tenant_name, s.kind, s.attended, s.entered_by_name, s.created_at
+               FROM sessions s
+               JOIN tenants t ON t.id = s.tenant_id
+               WHERE t.org_id = $1${viaTenantScope.sql}
+               ORDER BY s.created_at DESC
+               LIMIT 10`,
+              [org, ...viaTenantScope.params],
+            ),
+          ]);
+          const activeCount = Number(activeT.rows[0]?.count ?? 0);
+          const coveredCount = Number(coveredT.rows[0]?.count ?? 0);
+          const pct = activeCount ? Math.round((coveredCount / activeCount) * 100) : 0;
+          return {
+            activeTenants: activeCount,
+            coveredThisWeek: coveredCount,
+            needSupport: Math.max(0, activeCount - coveredCount),
+            pct,
+            recentUpdates: recentS.rows.map((r) => ({
+              id: r.id,
+              tenantId: r.tenant_id,
+              tenantName: r.tenant_name,
+              kind: r.kind ?? "support_session",
+              attended: r.attended,
+              recordedBy: r.entered_by_name ?? "Staff",
+              createdAt: r.created_at,
+            })),
+          };
+        } catch (err) {
+          console.error("[dashboard-analytics:support]", err);
+          return { activeTenants: 0, coveredThisWeek: 0, needSupport: 0, pct: 0, recentUpdates: [] };
+        }
       })(),
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
