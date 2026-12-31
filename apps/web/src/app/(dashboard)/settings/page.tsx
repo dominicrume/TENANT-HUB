@@ -295,21 +295,22 @@ export default function SettingsPage() {
     }
   }
 
-  const TABS: { key: Tab; label: string }[] = [
+  const TABS: { key: Tab; label: string; platformOnly?: boolean }[] = [
     { key: "users", label: "Users" },
     { key: "security", label: "Security" },
     { key: "charges", label: "Service charges" },
     { key: "brands", label: "Brands" },
     { key: "billing", label: "Billing" },
     { key: "integrations", label: "Integrations" },
-    { key: "ai", label: "AI key" },
-    { key: "blockchain", label: "Blockchain status" },
+    { key: "ai", label: "AI key", platformOnly: true },
+    { key: "blockchain", label: "Blockchain status", platformOnly: true },
   ];
+  const visibleTabs = TABS.filter((t) => !t.platformOnly || isPlatformOwner);
 
   return (
     <div style={{ padding: "1.75rem", display: "flex", gap: 24, flexWrap: "wrap", maxWidth: 920 }}>
       <nav style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 170 }}>
-        {TABS.map((t) => (
+        {visibleTabs.map((t) => (
           <button key={t.key} type="button" className={tab === t.key ? "btn sm" : "btn ghost sm"} style={{ textAlign: "left" }} onClick={() => setTab(t.key)}>
             {t.label}
           </button>
