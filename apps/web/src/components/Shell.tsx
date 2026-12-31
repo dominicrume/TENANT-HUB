@@ -36,6 +36,10 @@ const I = {
   leads:     <><path d="M3 4h18l-7 8v6l-4 2v-8z" /></>,
   diary:     <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>,
   support:   <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 015 0c0 1.5-2.5 2-2.5 3.5M12 17h.01" /></>,
+  notes:     <><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><path d="M14 2v6h6M9 13h6M9 17h4" /></>,
+  team:      <><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75" /></>,
+  files:     <><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" /></>,
+  chevron:   <path d="M6 9l6 6 6-6" />,
   signout:   <path d="M10 17l5-5-5-5M15 12H3M21 4v16" />,
 };
 type IconKey = keyof typeof I;
@@ -61,22 +65,21 @@ export interface NavItem {
  * click away under "Operations & Finance".
  */
 export const STAFF_NAV: NavItem[] = [
-  { href: "/dashboard",   label: "Dashboard",           icon: "today",     mobile: true, section: "core" },
+  { href: "/dashboard",   label: "Dashboard",           icon: "today",      mobile: true, section: "core" },
   { href: "/properties",  label: "Properties",          icon: "properties", mobile: true, section: "core" },
-  { href: "/tenants",     label: "Tenants",             icon: "people",    mobile: true, section: "core" },
-  { href: "/notes",       label: "Notes QA",            icon: "handovers", mobile: true, short: "Notes", section: "core", roles: ["admin", "manager"] },
-  { href: "/notes",       label: "Notes",               icon: "handovers", mobile: true, short: "Notes", section: "core", roles: ["support_worker"] },
-  { href: "/team",        label: "Team",                icon: "people",    mobile: true, section: "core", roles: ["admin", "manager"] },
-  { href: "/financials",  label: "Financials",          icon: "rent",      short: "Money", section: "more", roles: ["admin", "manager"] },
-  { href: "/diary",       label: "Diary",               icon: "diary",     section: "more" },
-  { href: "/leads",       label: "Leads",               icon: "leads",     section: "more", roles: ["admin", "manager"] },
-  { href: "/paperwork",   label: "Paperwork",           icon: "paperwork", section: "more" },
-  { href: "/maintenance", label: "Repairs",             icon: "repairs",   section: "more" },
-  { href: "/reports",     label: "Reports",             icon: "reports",   section: "more", roles: ["admin", "manager"] },
-  { href: "/files",       label: "Files",               icon: "handovers", section: "more" },
-  { href: "/new-laws",    label: "New laws",            icon: "audit",     section: "more", roles: ["admin", "manager"] },
-  { href: "/support",     label: "Help desk",           icon: "support",   section: "more" },
-  { href: "/audit",       label: "What the system did", icon: "audit",     short: "Log", section: "more", roles: ["admin", "manager"] },
+  { href: "/tenants",     label: "Tenants",             icon: "people",     mobile: true, section: "core" },
+  { href: "/notes",       label: "Notes QA",            icon: "notes",      mobile: true, short: "Notes", section: "core", roles: ["admin", "manager"] },
+  { href: "/notes",       label: "Notes",               icon: "notes",      mobile: true, short: "Notes", section: "core", roles: ["support_worker"] },
+  { href: "/team",        label: "Team",                icon: "team",       mobile: true, section: "core", roles: ["admin", "manager"] },
+  { href: "/financials",  label: "Financials",          icon: "rent",       short: "Money", section: "more", roles: ["admin", "manager"] },
+  { href: "/diary",       label: "Diary",               icon: "diary",      section: "more" },
+  { href: "/leads",       label: "Leads",               icon: "leads",      section: "more", roles: ["admin", "manager"] },
+  { href: "/paperwork",   label: "Paperwork",           icon: "paperwork",  section: "more" },
+  { href: "/maintenance", label: "Repairs",             icon: "repairs",    section: "more" },
+  { href: "/reports",     label: "Reports",             icon: "reports",    section: "more", roles: ["admin", "manager"] },
+  { href: "/files",       label: "Files",               icon: "files",      section: "more" },
+  { href: "/new-laws",    label: "New laws",            icon: "laws",       section: "more", roles: ["admin", "manager"] },
+  { href: "/audit",       label: "What the system did", icon: "audit",      short: "Log", section: "more", roles: ["admin", "manager"] },
 ];
 
 export function navForRole(role: string | undefined): NavItem[] {
@@ -157,7 +160,14 @@ export function Shell({
   const [moreOpen, setMoreOpen] = useState(false);
   const [meOpen, setMeOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
-  useEffect(() => { setMoreOpen(false); setMeOpen(false); }, [path]);
+  const moreItems = nav.filter((n) => n.section === "more");
+  const inMoreRoute = moreItems.some((n) => on(n.href));
+  const [toolsExpanded, setToolsExpanded] = useState(inMoreRoute);
+  useEffect(() => {
+    setMoreOpen(false);
+    setMeOpen(false);
+    if (inMoreRoute) setToolsExpanded(true);
+  }, [path, inMoreRoute]);
   const canSwitch = workspaces.length > 1 && Boolean(onSwitchWorkspace);
 
   const home = nav[0]?.href ?? "/dashboard";
@@ -194,17 +204,40 @@ export function Shell({
               )}
             </Link>
           ))}
-          {nav.some((n) => n.section === "more") && (
+          {moreItems.length > 0 && (
             <>
-              <div className="nav-group">Operations &amp; Finance</div>
-              {nav.filter((n) => n.section === "more").map((n) => (
-                <Link key={n.href} href={n.href} className={on(n.href) ? "on" : ""} aria-current={on(n.href) ? "page" : undefined}>
-                  <Icon k={n.icon} />{n.label}
-                </Link>
-              ))}
+              <button
+                type="button"
+                className={`nav-toggle ${toolsExpanded ? "open" : ""}`}
+                aria-expanded={toolsExpanded}
+                onClick={() => setToolsExpanded((v) => !v)}
+              >
+                <span>More tools</span>
+                <Icon k="chevron" />
+              </button>
+              {toolsExpanded && (
+                <div className="nav-more-list">
+                  {moreItems.map((n) => (
+                    <Link key={n.href} href={n.href} className={on(n.href) ? "on" : ""} aria-current={on(n.href) ? "page" : undefined}>
+                      <Icon k={n.icon} />{n.label}
+                    </Link>
+                  ))}
+                </div>
+              )}
             </>
           )}
         </nav>
+
+        <div className="rail-foot-links">
+          <Link href="/support" className={on("/support") ? "on" : ""}>
+            <Icon k="support" />Help desk
+          </Link>
+          {settingsHref && (
+            <Link href={settingsHref} className={on(settingsHref) ? "on" : ""}>
+              <Icon k="settings" />Settings
+            </Link>
+          )}
+        </div>
 
       </aside>
 

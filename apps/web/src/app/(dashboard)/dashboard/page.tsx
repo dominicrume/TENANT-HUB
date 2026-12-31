@@ -86,39 +86,34 @@ export default function TodayPage() {
           : `${totalTasks === 1 ? "One thing needs" : `${totalTasks} things need`} a decision from you.`}
       </p>
 
-      {/* ── ORG STRUCTURE at a glance (Rume, 2026-10-25, sketch RBAC):
-             Managing Agent at the hub, Landlords and Staff branching down.
-             Reads from APIs the Settings → Users card uses — no new endpoint. */}
-      <section className="org-strip" aria-label="Your organisation">
-        <div className="org-ma">
-          <span className="pip" aria-hidden="true">{((profile?.org_name ?? profile?.full_name ?? "?")[0] ?? "?").toUpperCase()}</span>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, marginBottom: 20 }}>
+        <Link
+          href={landlords.length === 0 ? "/properties?addLandlord=1" : "/landlords"}
+          className="card"
+          style={{ padding: "14px 18px", textDecoration: "none", color: "inherit", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}
+        >
           <div>
-            <small>Managing agent</small>
-            <b>{profile?.org_name ?? "—"}</b>
-            <span>{profile?.full_name ? `signed in · ${profile.full_name}` : ""}</span>
+            <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".05em", color: "var(--slate)" }}>Landlords ({landlords.length})</div>
+            <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--navy)", marginTop: 3 }}>
+              {landlords.length === 0 ? "Tap to add your first landlord" : landlords.slice(0, 2).map((l) => l.name).join(" · ") + (landlords.length > 2 ? ` +${landlords.length - 2}` : "")}
+            </div>
           </div>
-        </div>
-        <div className="org-connector" aria-hidden="true" />
-        <div className="org-arms">
-          {/* 119 — was "add the first — + Add landlord above" but there is no
-              such button on the dashboard; the link lives on /properties. Tap
-              the arm itself (empty state) to deep-link into the add flow. */}
-          <Link href={landlords.length === 0 ? "/properties?addLandlord=1" : "/landlords"} className="org-arm">
-            <div className="arm-hd"><h4>Landlords</h4><span className="n">{landlords.length}</span></div>
-            <p>{landlords.length === 0 ? "tap to add the first landlord" : landlords.slice(0, 3).map((l) => l.name).join(" · ") + (landlords.length > 3 ? ` · +${landlords.length - 3}` : "")}</p>
-          </Link>
-          <Link href="/settings#users" className="org-arm">
-            <div className="arm-hd"><h4>Staff</h4><span className="n">{staff.management + staff.support + staff.maintenance}</span></div>
-            <p>
-              <span className="dot" style={{ background: "var(--amber-deep)" }} />Management board <b>{staff.management}</b>
-              <span className="sep">·</span>
-              <span className="dot" style={{ background: "var(--live)" }} />Support <b>{staff.support}</b>
-              <span className="sep">·</span>
-              <span className="dot" style={{ background: "var(--violet)" }} />Maintenance <b>{staff.maintenance}</b>
-            </p>
-          </Link>
-        </div>
-      </section>
+          <span style={{ color: "var(--slate)", fontSize: 18 }}>›</span>
+        </Link>
+        <Link
+          href="/team"
+          className="card"
+          style={{ padding: "14px 18px", textDecoration: "none", color: "inherit", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}
+        >
+          <div>
+            <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".05em", color: "var(--slate)" }}>Team ({staff.management + staff.support + staff.maintenance})</div>
+            <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--navy)", marginTop: 3 }}>
+              Board {staff.management} · Support {staff.support} · Maintenance {staff.maintenance}
+            </div>
+          </div>
+          <span style={{ color: "var(--slate)", fontSize: 18 }}>›</span>
+        </Link>
+      </div>
 
       {/* ── 1. ANALYTICS ─────────────────────────────────────────── */}
       <section className="dash-sec" aria-label="Analytics">
