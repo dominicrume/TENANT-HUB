@@ -10,17 +10,18 @@
   color-scheme: light;
   /* Tokens — mirror packages/ui/src/tokens.ts */
   --navy:      #0F1C2E;
-  --ink:       #16202E;
+  --ink:       #0B1320;
   --amber:     #E8A84C;
-  --amber-deep:#C6871F;
+  --amber-deep:#A86A10;
   --cream:     #F8F4EF;
   --surface:   #FFFFFF;
-  --line:      #E9E1D4;
-  --line-soft: #F0EAE0;
-  --slate:     #5C6673;
-  --slate-2:   #8A93A0;
+  --line:      #DDD4C6;
+  --line-soft: #EDE6DA;
+  --slate:     #3D4652;
+  --slate-2:   #56606E;
   --live:      #2E9E6B;   /* LIVE data, healthy agents */
-  --brick:     #B24A31;   /* money owed, emergencies */
+  --live-ink:  #16653E;   /* High-contrast accessible green text */
+  --brick:     #A9381E;   /* money owed, emergencies */
   --violet:    #6B5BD1;   /* receipts, audit chain */
   --shadow: 0 1px 0 rgba(16,28,46,.04), 0 10px 30px -18px rgba(16,28,46,.25);
   --r: 14px;
@@ -33,8 +34,8 @@ html {
 html, body {
   background: var(--cream);
   font-family: var(--font-sora), 'Sora', system-ui, sans-serif;
-  color: #1A1A2E;
-  -webkit-font-smoothing: antialiased;
+  color: var(--ink);
+  text-rendering: optimizeLegibility;
   overscroll-behavior-y: none;
 }
 

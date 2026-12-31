@@ -127,27 +127,27 @@ export default function SupportPage() {
         <div
           style={{
             background: "var(--surface)",
-            border: "1px solid var(--line)",
+            border: "1.5px solid var(--line)",
             borderRadius: 12,
-            padding: "10px 16px",
+            padding: "12px 16px",
             display: "grid",
-            gap: 2,
-            minWidth: 260,
+            gap: 4,
+            minWidth: 280,
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, fontWeight: 700, color: live ? "var(--live)" : "var(--amber-deep)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, fontWeight: 700, color: live ? "var(--live-ink, #16653E)" : "var(--amber-deep)" }}>
             <span
               aria-hidden="true"
               style={{
-                width: 8,
-                height: 8,
+                width: 9,
+                height: 9,
                 borderRadius: "50%",
                 background: live ? "var(--live)" : "var(--amber-deep)",
               }}
             />
             {live ? "System live · Urgent reply within 1h" : "Checking system status…"}
           </div>
-          <span className="muted" style={{ fontSize: 12 }}>
+          <span style={{ fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>
             Standard requests: same working day (Mon–Fri 09:00–18:00)
           </span>
         </div>
